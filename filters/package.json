@@ -1,0 +1,9 @@
+{
+  "name": "velar-filters",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node src/compile.mjs",
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "blocked": [
+    { "url": "https://ads.example.com/banner.js", "host": "ads.example.com" },
+    { "url": "https://sub.tracker.example.net/pixel", "host": "tracker.example.net" },
+    { "url": "https://example.com/path/ad.js", "host": null }
+  ],
+  "exceptions": [
+    { "url": "https://good.example.com/page", "host": "good.example.com" }
+  ],
+  "cosmetic": [
+    { "domain": "example.com", "selector": ".ad-banner" },
+    { "domain": "", "selector": ".generic-ad" }
+  ]
+}
