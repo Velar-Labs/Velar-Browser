@@ -1,0 +1,22 @@
+# .NET
+pc/**/bin/
+pc/**/obj/
+pc/**/.vs/
+*.user
+
+# Gradle / Android
+android/.gradle/
+android/**/build/
+android/local.properties
+android/captures/
+
+# Filter pipeline artifacts
+filters/cache/
+filters/out/
+
+# Build outputs
+dist/
+
+# OS
+.DS_Store
+Thumbs.db
