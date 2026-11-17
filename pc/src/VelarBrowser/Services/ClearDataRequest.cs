@@ -38,9 +38,13 @@ public sealed class ClearDataRequest
         if (Has(ClearDataKinds.Downloads)) kinds |= CoreWebView2BrowsingDataKinds.DownloadHistory;
         if (Has(ClearDataKinds.Cookies))
         {
+            // IndexedDB and FileSystems must follow the cookies, otherwise sites that keep
+            // their login inside IndexedDB (WhatsApp Web) stay half logged in and hang on load.
             kinds |= CoreWebView2BrowsingDataKinds.Cookies
                      | CoreWebView2BrowsingDataKinds.AllDomStorage
-                     | CoreWebView2BrowsingDataKinds.ServiceWorkers;
+                     | CoreWebView2BrowsingDataKinds.ServiceWorkers
+                     | CoreWebView2BrowsingDataKinds.IndexedDb
+                     | CoreWebView2BrowsingDataKinds.FileSystems;
         }
         if (Has(ClearDataKinds.Cache))
         {

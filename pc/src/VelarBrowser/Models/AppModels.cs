@@ -1,4 +1,7 @@
+using System.IO;
 using System.Text.Json.Serialization;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace VelarBrowser.Models;
 
@@ -58,6 +61,45 @@ public sealed class Bookmark
     public string Url { get; set; } = "";
     public string Title { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public string? IconFile { get; set; }
+
+    private bool _iconLoaded;
+    private ImageSource? _icon;
+
+    [JsonIgnore]
+    public ImageSource? Icon
+    {
+        get
+        {
+            if (_iconLoaded) return _icon;
+            _iconLoaded = true;
+            if (string.IsNullOrWhiteSpace(IconFile) || !File.Exists(IconFile)) return _icon;
+            try
+            {
+                var image = new BitmapImage();
+                image.BeginInit();
+                image.CacheOption = BitmapCacheOption.OnLoad;
+                image.UriSource = new Uri(IconFile);
+                image.EndInit();
+                image.Freeze();
+                _icon = image;
+            }
+            catch (Exception ex) when (ex is IOException or NotSupportedException or UriFormatException)
+            {
+                // A missing icon falls back to the letter tile.
+            }
+            return _icon;
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasIcon => Icon is not null;
+
+    public void ResetIconCache()
+    {
+        _iconLoaded = false;
+        _icon = null;
+    }
 
     [JsonIgnore]
     public string Initial

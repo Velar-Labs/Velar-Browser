@@ -108,11 +108,11 @@
                             </Trigger>
                             <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
                                          Value="True">
-                                <Setter Property="Width" Value="36" />
-                                <Setter Property="Height" Value="36" />
-                                <Setter Property="Margin" Value="0,0,0,3" />
+                                <Setter Property="Width" Value="32" />
+                                <Setter Property="Height" Value="32" />
+                                <Setter Property="Margin" Value="0,0,0,2" />
                                 <Setter Property="Padding" Value="0" />
-                                <Setter Property="CornerRadius" Value="10" />
+                                <Setter Property="CornerRadius" Value="8" />
                                 <Setter Property="HorizontalAlignment" Value="Center" />
                             </DataTrigger>
                         </Style.Triggers>
@@ -137,13 +137,13 @@
                     <Grid VerticalAlignment="Center">
                         <Grid.Style>
                             <Style TargetType="Grid">
-                                <Setter Property="Width" Value="20" />
-                                <Setter Property="Height" Value="20" />
+                                <Setter Property="Width" Value="16" />
+                                <Setter Property="Height" Value="16" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
                                                  Value="True">
-                                        <Setter Property="Width" Value="20" />
-                                        <Setter Property="Height" Value="20" />
+                                        <Setter Property="Width" Value="18" />
+                                        <Setter Property="Height" Value="18" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -173,7 +173,7 @@
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
                                                          Value="True">
-                                                <Setter Property="FontSize" Value="12" />
+                                                <Setter Property="FontSize" Value="11" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -502,14 +502,39 @@
                                             Tag="{Binding}" Click="BookmarksBar_Click"
                                             ToolTip="{Binding Url}">
                                         <StackPanel Orientation="Horizontal">
-                                            <Border Width="16" Height="16" CornerRadius="4"
-                                                    Background="{DynamicResource AccentSoft}">
-                                                <TextBlock Text="{Binding Initial}" FontSize="9"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource AccentText}"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center" />
-                                            </Border>
+                                            <Grid Width="16" Height="16" VerticalAlignment="Center">
+                                                <Border x:Name="Tile" CornerRadius="4"
+                                                        Background="{DynamicResource AccentSoft}">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding HasIcon}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock Text="{Binding Initial}" FontSize="9"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource AccentText}"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center" />
+                                                </Border>
+                                                <Image Source="{Binding Icon}" Width="16" Height="16"
+                                                       Stretch="Uniform"
+                                                       RenderOptions.BitmapScalingMode="HighQuality">
+                                                    <Image.Style>
+                                                        <Style TargetType="Image">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding HasIcon}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Image.Style>
+                                                </Image>
+                                            </Grid>
                                             <TextBlock Text="{Binding Title}" Margin="6,0,2,0"
                                                        FontSize="12" MaxWidth="160"
                                                        VerticalAlignment="Center"
@@ -609,9 +634,9 @@
                                                 <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
                                                              Value="True">
                                                     <Setter Property="Content" Value="+" />
-                                                    <Setter Property="FontSize" Value="17" />
-                                                    <Setter Property="Width" Value="36" />
-                                                    <Setter Property="Height" Value="36" />
+                                                    <Setter Property="FontSize" Value="16" />
+                                                    <Setter Property="Width" Value="32" />
+                                                    <Setter Property="Height" Value="32" />
                                                     <Setter Property="Margin" Value="0,4,0,0" />
                                                     <Setter Property="HorizontalAlignment" Value="Center" />
                                                     <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -659,8 +684,9 @@
                                 <Button Grid.Column="2" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets"
                                         Style="{StaticResource IconButton}" Click="ClosePanel_Click" />
                             </Grid>
-                            <TextBox x:Name="HistoryFilterBox" Grid.Row="1" Margin="14,0,14,8"
-                                     TextChanged="HistoryFilterBox_TextChanged" ToolTip="Filtrar histórico" />
+                            <TextBox x:Name="HistoryFilterBox" Grid.Row="1" Margin="14,0,14,10"
+                                     Style="{StaticResource SearchBox}" Tag="Filtrar histórico"
+                                     TextChanged="HistoryFilterBox_TextChanged" />
                             <ListBox x:Name="HistoryList" Grid.Row="2" Margin="8,0,8,12"
                                      Background="Transparent" BorderThickness="0"
                                      ItemContainerStyle="{StaticResource PanelListItem}"
@@ -707,30 +733,61 @@
                                 <Button Grid.Column="1" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets"
                                         Style="{StaticResource IconButton}" Click="ClosePanel_Click" />
                             </Grid>
-                            <TextBox x:Name="BookmarkFilterBox" Grid.Row="1" Margin="14,0,14,8"
-                                     TextChanged="BookmarkFilterBox_TextChanged" ToolTip="Filtrar favoritos" />
-                            <ListBox x:Name="BookmarksList" Grid.Row="2" Margin="8,0,8,12"
+                            <TextBox x:Name="BookmarkFilterBox" Grid.Row="1" Margin="14,0,14,10"
+                                     Style="{StaticResource SearchBox}" Tag="Filtrar favoritos"
+                                     TextChanged="BookmarkFilterBox_TextChanged" />
+                            <ListBox x:Name="BookmarksList" Grid.Row="2" Margin="6,0,6,10"
                                      Background="Transparent" BorderThickness="0"
                                      ItemContainerStyle="{StaticResource PanelListItem}"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                      MouseDoubleClick="BookmarksList_MouseDoubleClick">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <Grid>
+                                        <Grid Height="32">
                                             <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <StackPanel>
-                                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"
-                                                           FontSize="12" />
-                                                <TextBlock Text="{Binding Url}" FontSize="11"
-                                                           Foreground="{DynamicResource TextSecondary}"
-                                                           TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
-                                            <Button Grid.Column="1" Content="&#xE8BB;"
-                                                    FontFamily="Segoe MDL2 Assets" FontSize="9"
-                                                    Width="22" Height="22" Padding="0"
+                                            <Grid Width="18" Height="18" VerticalAlignment="Center">
+                                                <Border x:Name="Tile" CornerRadius="4"
+                                                        Background="{DynamicResource AccentSoft}">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding HasIcon}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock Text="{Binding Initial}" FontSize="10"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource AccentText}"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center" />
+                                                </Border>
+                                                <Image Source="{Binding Icon}" Width="18" Height="18"
+                                                       Stretch="Uniform"
+                                                       RenderOptions.BitmapScalingMode="HighQuality">
+                                                    <Image.Style>
+                                                        <Style TargetType="Image">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding HasIcon}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Image.Style>
+                                                </Image>
+                                            </Grid>
+                                            <TextBlock Grid.Column="1" Text="{Binding Title}" Margin="10,0,6,0"
+                                                       FontSize="13" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <Button Grid.Column="2" Content="&#xE8BB;"
+                                                    FontFamily="Segoe MDL2 Assets" FontSize="8"
+                                                    Width="22" Height="22" Padding="0" Opacity="0.6"
                                                     Style="{StaticResource IconButton}" Tag="{Binding}"
                                                     Click="BookmarkRemove_Click" ToolTip="Remover" />
                                         </Grid>

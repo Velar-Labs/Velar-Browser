@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.Web.WebView2.Core;
 using VelarBrowser.Storage;
@@ -111,6 +112,17 @@ public sealed partial class ExtensionService
                     changed = true;
                     continue;
                 }
+                var identity = ReadManifestIdentity(record.Folder);
+                if (identity.Length > 0)
+                {
+                    var manifestName = identity.Split('|')[0];
+                    if (!string.IsNullOrWhiteSpace(manifestName)
+                        && !string.Equals(record.Name, manifestName, StringComparison.Ordinal))
+                    {
+                        record.Name = manifestName;
+                        changed = true;
+                    }
+                }
                 if (string.IsNullOrWhiteSpace(record.Id) || installed.Contains(record.Id)) continue;
                 try
                 {
@@ -131,10 +143,12 @@ public sealed partial class ExtensionService
                 }
             }
             if (changed) SaveRegistry(registry);
+            CrashLog.Note("Extensões carregadas: " + string.Join(", ",
+                extensions.Select(e => e.Id + (e.IsEnabled ? "" : " (off)"))));
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
-            // The profile is not available yet; a later Attach retries.
+            CrashLog.Write("Extensões", ex);
         }
         finally
         {
@@ -595,6 +609,12 @@ public sealed partial class ExtensionService
             Directory.Delete(folder, recursive: true);
             throw new InvalidOperationException("O pacote baixado não contém um manifest.json válido.");
         }
+        // Chrome derives the extension id from the package public key. Writing that key into the
+        // manifest keeps the store id (and every page that references it) stable in WebView2.
+        if (TryReadCrxPublicKey(crx) is { } publicKey)
+        {
+            InjectManifestKey(folder, publicKey, id);
+        }
         var extension = await profile.AddBrowserExtensionAsync(folder);
         // The folder stays where it is: WebView2 re-registers the extension from this path on the
         // next start, so moving it would leave a dangling registration.
@@ -672,15 +692,17 @@ public sealed partial class ExtensionService
             CoreWebView2BrowsingDataKinds.DiskCache |
             CoreWebView2BrowsingDataKinds.CacheStorage |
             CoreWebView2BrowsingDataKinds.ServiceWorkers |
-            CoreWebView2BrowsingDataKinds.AllDomStorage);
+            CoreWebView2BrowsingDataKinds.AllDomStorage |
+            CoreWebView2BrowsingDataKinds.IndexedDb |
+            CoreWebView2BrowsingDataKinds.FileSystems);
     }
 
     public static CoreWebView2EnvironmentOptions CreateOptions() =>
         new()
         {
             AreBrowserExtensionsEnabled = true,
-            // Share one renderer per site and cap the process count to keep RAM low.
-            AdditionalBrowserArguments = "--process-per-site --renderer-process-limit=8"
+            // Cap renderer processes to keep RAM low; site isolation stays on.
+            AdditionalBrowserArguments = "--renderer-process-limit=8"
         };
 
     public static string? ParseExtensionId(string? input)
@@ -761,6 +783,98 @@ public sealed partial class ExtensionService
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36");
         return client;
+    }
+
+    // CRX2 stores the signing public key right after the header; CRX3 keeps it inside the
+    // sha256_with_rsa proof of the signed header protobuf.
+    private static byte[]? TryReadCrxPublicKey(byte[] crx)
+    {
+        if (crx.Length < 16) return null;
+        var version = BitConverter.ToUInt32(crx, 4);
+        if (version == 2)
+        {
+            var keyLength = (int)BitConverter.ToUInt32(crx, 8);
+            if (keyLength <= 0 || 16 + keyLength > crx.Length) return null;
+            return crx.AsSpan(16, keyLength).ToArray();
+        }
+        if (version != 3) return null;
+        var headerLength = (int)BitConverter.ToUInt32(crx, 8);
+        if (headerLength <= 0 || 12 + headerLength > crx.Length) return null;
+        var proof = ReadProtobufField(crx.AsSpan(12, headerLength), 2);
+        return proof is null ? null : ReadProtobufField(proof, 1);
+    }
+
+    private static byte[]? ReadProtobufField(ReadOnlySpan<byte> data, int wanted)
+    {
+        var offset = 0;
+        while (offset < data.Length)
+        {
+            if (!TryReadVarint(data, ref offset, out var tag)) return null;
+            var wire = (int)(tag & 7);
+            var number = (int)(tag >> 3);
+            if (wire == 0)
+            {
+                if (!TryReadVarint(data, ref offset, out _)) return null;
+                continue;
+            }
+            if (wire != 2 || !TryReadVarint(data, ref offset, out var length)) return null;
+            var size = (int)length;
+            if (size < 0 || offset + size > data.Length) return null;
+            if (number == wanted) return data.Slice(offset, size).ToArray();
+            offset += size;
+        }
+        return null;
+    }
+
+    private static bool TryReadVarint(ReadOnlySpan<byte> data, ref int offset, out ulong value)
+    {
+        value = 0;
+        var shift = 0;
+        while (offset < data.Length && shift < 64)
+        {
+            var current = data[offset++];
+            value |= (ulong)(current & 0x7F) << shift;
+            if ((current & 0x80) == 0) return true;
+            shift += 7;
+        }
+        return false;
+    }
+
+    private static string ComputeExtensionId(byte[] publicKey)
+    {
+        var hash = SHA256.HashData(publicKey);
+        var builder = new StringBuilder(32);
+        for (var i = 0; i < 16; i++)
+        {
+            builder.Append((char)('a' + (hash[i] >> 4)));
+            builder.Append((char)('a' + (hash[i] & 0xF)));
+        }
+        return builder.ToString();
+    }
+
+    // Without the key WebView2 derives an id from the folder path, so links such as
+    // chrome-extension://<store id>/options.html stop matching what the store published.
+    private static void InjectManifestKey(string folder, byte[] publicKey, string expectedId)
+    {
+        if (!string.Equals(ComputeExtensionId(publicKey), expectedId, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+        try
+        {
+            var path = Path.Combine(folder, "manifest.json");
+            if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject manifest ||
+                manifest.ContainsKey("key"))
+            {
+                return;
+            }
+            manifest["key"] = Convert.ToBase64String(publicKey);
+            File.WriteAllText(path, manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // A manifest that cannot be rewritten still loads, just with a path-derived id.
+        }
     }
 
     [GeneratedRegex("[a-p]{32}")]

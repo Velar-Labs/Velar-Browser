@@ -390,6 +390,15 @@ public partial class MainWindow : Window
         _downloads.Attach(core);
         _ = core.AddScriptToExecuteOnDocumentCreatedAsync(
             "(function(){window.__VELAR__ = " + BuildNewTabConfigJson() + ";})();");
+        _ = core.AddScriptToExecuteOnDocumentCreatedAsync(
+            "(function(){document.addEventListener('keydown',function(e){" +
+            "if(e.defaultPrevented||e.isComposing||e.repeat)return;" +
+            "var ctrl=e.ctrlKey&&!e.altKey&&!e.metaKey,k=e.key;" +
+            "var hit=ctrl&&(k==='l'||k==='t'||k==='w'||k==='r'||k==='d'||k===','||k==='Tab'||k==='e');" +
+            "if(!(hit||(k==='F11'&&!ctrl&&!e.altKey)))return;" +
+            "e.preventDefault();e.stopPropagation();" +
+            "window.chrome.webview.postMessage({type:'velar-shortcut',key:k,ctrl:ctrl,shift:e.shiftKey});" +
+            "},true);})();");
         core.FaviconChanged += (_, _) => _ = LoadFaviconAsync(tab, core);
 
         var navSeq = 0L;
@@ -429,7 +438,30 @@ public partial class MainWindow : Window
         {
             if (!ReferenceEquals(_tabs.Active, tab)) return;
             _pageFullscreen = core.ContainsFullScreenElement;
+            if (_pageFullscreen)
+            {
+                if (!_windowFullscreen)
+                {
+                    EnterWindowFullscreen();
+                    _windowFullscreenFromPage = true;
+                }
+            }
+            else if (_windowFullscreenFromPage)
+            {
+                LeaveWindowFullscreen();
+                _windowFullscreenFromPage = false;
+            }
             RefreshImmersive();
+        };
+        core.ProcessFailed += (_, args) =>
+        {
+            CrashLog.Note($"ProcessFailed em {tab.Url} ({args.ProcessFailedKind}, " +
+                          $"reason {args.Reason})");
+            if (args.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
+            {
+                try { core.Reload(); }
+                catch (InvalidOperationException) { }
+            }
         };
         core.NewWindowRequested += (_, args) =>
         {
@@ -583,6 +615,13 @@ public partial class MainWindow : Window
                             ApplyPreference(pref.Key, pref.Value);
                         }
                         break;
+                    case "velar-shortcut":
+                        if (ReferenceEquals(_tabs.Active, tab) && ReadShortcut(root) is { } shortcut)
+                        {
+                            if (shortcut.Key == Key.F11) ToggleWindowFullscreen();
+                            else TryShortcut(shortcut.Key, shortcut.Ctrl, shortcut.Shift);
+                        }
+                        break;
                 }
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException
@@ -606,6 +645,28 @@ public partial class MainWindow : Window
         if (!root.TryGetProperty("key", out var key) || key.ValueKind != JsonValueKind.String) return null;
         if (!root.TryGetProperty("value", out var value) || value.ValueKind != JsonValueKind.String) return null;
         return (key.GetString() ?? "", value.GetString() ?? "");
+    }
+
+    private static (Key Key, bool Ctrl, bool Shift)? ReadShortcut(JsonElement root)
+    {
+        if (!root.TryGetProperty("key", out var name) || name.ValueKind != JsonValueKind.String) return null;
+        var key = name.GetString() switch
+        {
+            "l" => Key.L,
+            "t" => Key.T,
+            "w" => Key.W,
+            "r" => Key.R,
+            "d" => Key.D,
+            "," => Key.OemComma,
+            "Tab" => Key.Tab,
+            "e" => Key.E,
+            "F11" => Key.F11,
+            _ => Key.None
+        };
+        if (key == Key.None) return null;
+        var ctrl = root.TryGetProperty("ctrl", out var c) && c.ValueKind == JsonValueKind.True;
+        var shift = root.TryGetProperty("shift", out var s) && s.ValueKind == JsonValueKind.True;
+        return (key, ctrl, shift);
     }
 
     private void ApplyPreference(string key, string value)
@@ -695,6 +756,11 @@ public partial class MainWindow : Window
         if (ReferenceEquals(_tabs.Active, tab) && _pageFullscreen)
         {
             _pageFullscreen = false;
+            if (_windowFullscreenFromPage)
+            {
+                LeaveWindowFullscreen();
+                _windowFullscreenFromPage = false;
+            }
             RefreshImmersive();
         }
         var view = tab.WebView;
@@ -885,13 +951,39 @@ public partial class MainWindow : Window
         }
         else
         {
-            _profile.AddBookmark(tab.Url, tab.Title);
+            var bookmark = _profile.AddBookmark(tab.Url, tab.Title);
+            SaveBookmarkIcon(bookmark, tab);
+            _profile.Save();
             StatusText.Text = "Página adicionada aos favoritos.";
         }
         BookmarksList.Items.Refresh();
         BookmarksBarList.Items.Refresh();
         UpdateBookmarkButton();
         PushNewTabConfig();
+    }
+
+    private void SaveBookmarkIcon(Bookmark bookmark, BrowserTab tab)
+    {
+        if (tab.Favicon is not BitmapSource source) return;
+        try
+        {
+            var folder = Path.Combine(AppPaths.Root, "icons", "bookmarks");
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, bookmark.Id + ".png");
+            using (var stream = File.Create(path))
+            {
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(source));
+                encoder.Save(stream);
+            }
+            bookmark.IconFile = path;
+            bookmark.ResetIconCache();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+                                       or ArgumentException or NotSupportedException)
+        {
+            // The bookmark is still saved; the list falls back to the letter tile.
+        }
     }
 
     private void ApplyBookmarksBar()
@@ -936,10 +1028,13 @@ public partial class MainWindow : Window
         }
     }
 
-    private bool TryShortcut(Key key)
+    private bool TryShortcut(Key key) => TryShortcut(
+        key,
+        (Keyboard.Modifiers & ModifierKeys.Control) != 0,
+        (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+
+    private bool TryShortcut(Key key, bool ctrl, bool shift)
     {
-        var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
-        var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         if (ctrl && shift && key == Key.E)
         {
             TabRailToggle_Click(this, new RoutedEventArgs());
@@ -1121,7 +1216,7 @@ public partial class MainWindow : Window
         var vertical = _profile.Settings.VerticalTabs;
         var collapsed = vertical && _profile.Settings.TabRailCollapsed;
         var compact = _profile.Settings.CompactTabs;
-        var railWidth = compact ? 84 : Math.Clamp(_profile.Settings.TabRailWidth, MinRailWidth, MaxRailWidth);
+        var railWidth = compact ? 68 : Math.Clamp(_profile.Settings.TabRailWidth, MinRailWidth, MaxRailWidth);
         var railRight = _profile.Settings.VerticalTabsRight;
         var railVisible = vertical && !collapsed && !_immersive;
         AlwaysHideTabClose = _profile.Settings.AlwaysHideTabClose;
@@ -1155,6 +1250,7 @@ public partial class MainWindow : Window
 
     private bool _pageFullscreen;
     private bool _windowFullscreen;
+    private bool _windowFullscreenFromPage;
     private bool _immersive;
     private bool _panelWasOpen;
 
@@ -1185,11 +1281,17 @@ public partial class MainWindow : Window
     private void UpdateImmersiveFromActiveTab()
     {
         _pageFullscreen = _tabs.Active?.WebView?.CoreWebView2?.ContainsFullScreenElement == true;
+        if (!_pageFullscreen && _windowFullscreenFromPage)
+        {
+            LeaveWindowFullscreen();
+            _windowFullscreenFromPage = false;
+        }
         RefreshImmersive();
     }
 
     private void ExitFullscreen_Click(object sender, RoutedEventArgs e)
     {
+        _windowFullscreenFromPage = false;
         if (_windowFullscreen) LeaveWindowFullscreen();
         if (_tabs.Active?.WebView?.CoreWebView2 is { } core)
         {
@@ -1288,6 +1390,9 @@ public partial class MainWindow : Window
 
     [DllImport("user32.dll")]
     private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+    [DllImport("user32.dll")]
+    private static extern short GetKeyState(int virtualKey);
 
     private const double MinRailWidth = 64;
     private const double MaxRailWidth = 420;
