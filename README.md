@@ -1,0 +1,165 @@
+# Velar Browser
+
+Navegador leve para **Windows e Android**, com bloqueio de anúncios e
+rastreadores no estilo Brave Shields/AdGuard e baixo consumo de RAM. Usa os
+motores já presentes no sistema — WebView2 no Windows e WebView no Android — em
+vez de embarcar um Chromium completo.
+
+- Site de referência de recursos: https://brave.com/pt-br/
+- Interface em português do Brasil, tema segue o sistema (com opção manual).
+- Sem telemetria, sem contas e sem servidores próprios.
+
+## Recursos
+
+### Windows (`pc/`)
+
+- Abas com título, indicador de carregamento, nova aba, fechar e trocar.
+- Barra de endereço com detecção de URL vs. busca (Google padrão; DuckDuckGo e
+  Bing nas configurações), HTTPS-only opcional.
+- Voltar, avançar, recarregar, início, página inicial com busca e atalhos.
+- Velar Shields: bloqueio de rede com EasyList/EasyPrivacy, filtragem cosmética
+  genérica e por domínio, contador por aba e total, liga/desliga por site,
+  recarregar ao alternar.
+- Histórico, favoritos e downloads com progresso e cancelamento.
+- Aba privada com perfil WebView2 temporário e isolado.
+- Hibernação de abas inativas (nunca, 5, 15, 30 ou 60 minutos) para reduzir RAM.
+- Atalhos: `Ctrl+T`, `Ctrl+W`, `Ctrl+L`, `Ctrl+R`, `F5`, `Ctrl+D`, `Ctrl+Tab`.
+
+### Android (`android/`)
+
+- Abas com título, fechar, trocar e nova aba privada.
+- Barra de endereço com busca (Google/DuckDuckGo/Bing), voltar, avançar,
+  recarregar e menu.
+- Página inicial com busca e atalhos; favoritos aparecem como atalhos.
+- Velar Shields com as mesmas listas, contador, painel com escudo por site.
+- Histórico, favoritos (SQLite), downloads via DownloadManager, abas privadas e
+  hibernação de abas.
+- Tema claro/escuro/sistema e página de erro amigável com "tentar novamente".
+
+## O que não faz parte da v1
+
+VPN, carteira/BAT, recompensas, Leo AI, Tor, sincronização entre dispositivos,
+notícias/playlists e loja de extensões. O Velar não é um fork do Chromium;
+recursos que exigem patches no motor ou serviços externos ficam fora do escopo.
+
+## Artefatos
+
+Após rodar o build:
+
+- `dist/win-x64/VelarBrowser.exe` — app self-contained (mantenha as pastas
+  `Assets` e `Filters` ao lado do executável).
+- `dist/VelarBrowser-win-x64.zip` — pacote do app Windows pronto para extrair.
+- `dist/VelarBrowser-android.apk` — APK de release assinado, `minSdk 26`
+  (Android 8.0+) e `targetSdk 35`.
+
+No Windows, extraia o zip e execute `VelarBrowser.exe`. No Android, instale o
+APK permitindo "instalar apps desconhecidos" para o gerenciador de arquivos.
+
+## Compilar
+
+Pré-requisitos nesta máquina/ambiente:
+
+- Windows com PowerShell.
+- .NET SDK 10 (o projeto usa `net10.0-windows`).
+- Node.js 20+ (apenas para gerar o pacote de filtros).
+- JDK 21, Android SDK 35 e build-tools 35.0.0 (ou ajuste os caminhos em
+  `android/gradle.properties` e `android/local.properties`).
+- Git Bash opcional (scripts auxiliares).
+
+Build completo:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build-all.ps1
+```
+
+Builds individuais:
+
+```powershell
+# Windows: compila filtros se preciso, roda testes, publica single-file em dist/win-x64
+powershell -ExecutionPolicy Bypass -File scripts/build-pc.ps1
+
+# Android: roda testes JVM e gera dist/VelarBrowser-android.apk assinado
+powershell -ExecutionPolicy Bypass -File scripts/build-android.ps1
+```
+
+### Filtros
+
+O pacote não é versionado. `scripts/build-pc.ps1` compila as listas quando
+`filters/out/pack/hosts.txt` não existe:
+
+```bash
+cd filters
+node src/compile.mjs          # baixa EasyList + EasyPrivacy e compila
+node src/compile.mjs --offline  # recompila usando filters/cache
+```
+
+Os SHA-256 e a data de geração ficam em `filters/out/pack/meta.json` e são
+exibidos no painel do escudo e nas configurações.
+
+### Assinatura Android
+
+O APK de release usa o keystore em `android/keystore/ntplayone-release.keystore`
+(alias `ntplayone`). O keystore e o arquivo `android/local.properties` são
+**ignorados pelo git** e nunca devem ser comitados. O script
+`scripts/build-android.ps1` copia o keystore do kit de ferramentas local e
+preenche `local.properties` com `sdk.dir`, `velar.keystore`, `velar.keyAlias`,
+`velar.storePassword` e `velar.keyPassword` a partir do arquivo de senha
+externo. Para outra máquina, defina essas propriedades manualmente.
+
+## Privacidade
+
+- Nenhuma chamada de rede própria do app, telemetria ou analytics.
+- As listas são compiladas no build e consultadas localmente.
+- Histórico e favoritos ficam no banco local do app.
+- Abas privadas não gravam histórico; no Windows usam um perfil WebView2
+  temporário. No Android os cookies/cache são limpos ao fechar a última aba
+  privada (isso afeta todas as abas, ver limitações).
+
+## Testes e verificação
+
+- Windows: 24 testes unitários .NET (`dotnet test`) e smoke test com WebView2
+  real (`VelarBrowser.exe --smoke <url> <dir> --pack <dir>`), que grava
+  `smoke.json` e `smoke.png`.
+- Android: 17 testes JVM (`UrlResolver`, `RulesMatcher`, `TabManager`) e build de
+  release assinado verificado com `apksigner`/`aapt`.
+- O bloqueio de rede foi verificado no WebView2 com uma página de teste
+  (`tests/pages/ad-test.html`) e pacote de fixture.
+
+## Limitações conhecidas
+
+- Não é um fork do Chromium: recursos dependentes do motor (ex.: certos tipos de
+  extensão, sincronização, Tor) não existem.
+- Anúncios servidos pelo mesmo domínio da página (first-party) podem não ser
+  bloqueados; as listas cobrem principalmente terceiros. A filtragem cosmética
+  cobre seletores conhecidos.
+- Android: `WebResourceRequest` não expõe o tipo do recurso, então regras com
+  opções `script`/`image`/`xmlhttprequest` são ignoradas; host, literal, regex e
+  domínio continuam funcionando.
+- Android: o modo privado compartilha cookies até o fechamento da última aba
+  privada; a limpeza final afeta todas as abas abertas.
+- Android: não há restauração de abas após o processo ser encerrado.
+- Android: em API 26–28 sem permissão de armazenamento, downloads usam a pasta
+  privada do app em vez de `Downloads`.
+- Android não foi executado em dispositivo/emulador nesta máquina (nenhum adb
+  conectado): o APK foi compilado, assinado e validado estaticamente.
+- A medição de RAM com 3 abas (metas de 350 MB/250 MB) não foi automatizada;
+  o smoke do Windows registra a memória de uma aba.
+- PC: o executável single-file depende das pastas `Assets` e `Filters` ao lado;
+  distribua o zip, não apenas o `.exe`.
+
+## Estrutura
+
+```
+filters/       compilador Node das listas (build-time)
+pc/            WPF + WebView2 (Windows)
+android/       Kotlin + WebView (Android)
+shared-tests/  casos-golden de URLs e seletores
+tests/pages/   páginas de teste de bloqueio
+scripts/       build-pc.ps1, build-android.ps1, build-all.ps1
+docs/          spec e plano de implementação
+```
+
+## Licenças
+
+Consulte [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). O pacote de filtros
+compilado é derivado de EasyList/EasyPrivacy e é distribuído sob GPL-3.0.
