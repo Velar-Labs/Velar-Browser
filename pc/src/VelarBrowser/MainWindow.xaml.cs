@@ -1006,7 +1006,14 @@ public partial class MainWindow : Window
         {
             MenuVerticalTabs.IsChecked = _profile.Settings.VerticalTabs;
             menu.PlacementTarget = button;
-            menu.Placement = PlacementMode.Bottom;
+            menu.Placement = PlacementMode.Custom;
+            menu.CustomPopupPlacementCallback = (popupSize, targetSize, _) =>
+                new[]
+                {
+                    new CustomPopupPlacement(
+                        new Point(targetSize.Width - popupSize.Width, targetSize.Height + 2),
+                        PopupPrimaryAxis.Horizontal)
+                };
             menu.IsOpen = true;
         }
     }
