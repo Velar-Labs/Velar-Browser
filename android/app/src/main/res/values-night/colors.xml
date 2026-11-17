@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="velar_accent">#FF2DD4A7</color>
+    <color name="velar_accent_soft">#FF1F3B34</color>
+    <color name="velar_bg">#FF0E1412</color>
+    <color name="velar_surface">#FF141B19</color>
+    <color name="velar_input">#FF1E2A27</color>
+    <color name="velar_border">#FF2A3833</color>
+    <color name="velar_text">#FFE8F1EE</color>
+    <color name="velar_text_secondary">#FF9FB3AD</color>
+    <color name="velar_tab_active">#FF1F3B34</color>
+    <color name="velar_danger">#FFFF7B6B</color>
+</resources>

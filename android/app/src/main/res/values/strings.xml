@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Velar Browser</string>
+    <string name="search_hint">Pesquisar ou digitar endereço</string>
+    <string name="back">Voltar</string>
+    <string name="forward">Avançar</string>
+    <string name="reload">Recarregar</string>
+    <string name="home">Início</string>
+    <string name="menu">Menu</string>
+    <string name="shield">Escudo</string>
+    <string name="new_tab">Nova aba</string>
+    <string name="new_private_tab">Nova aba privada</string>
+    <string name="close_tab">Fechar aba</string>
+    <string name="history">Histórico</string>
+    <string name="bookmarks">Favoritos</string>
+    <string name="settings">Configurações</string>
+    <string name="downloads">Downloads</string>
+    <string name="add_bookmark">Adicionar aos favoritos</string>
+    <string name="remove_bookmark">Remover dos favoritos</string>
+    <string name="search">Pesquisar</string>
+    <string name="clear">Limpar</string>
+    <string name="nothing_here">Nada por aqui ainda</string>
+    <string name="no_bookmarks">Nenhum favorito salvo ainda</string>
+    <string name="appearance">Aparência</string>
+    <string name="search_engine">Buscador</string>
+    <string name="shield_default">Escudo ativado por padrão</string>
+    <string name="https_only">Sempre usar HTTPS</string>
+    <string name="hibernation">Hibernação de abas</string>
+    <string name="data">Dados</string>
+    <string name="clear_data">Limpar dados de navegação</string>
+    <string name="about">Sobre</string>
+    <string name="privacy_note">Sem telemetria, sem contas e sem envio de dados para servidores. As listas de bloqueio vêm do EasyList e EasyPrivacy (GPL-3.0).</string>
+</resources>

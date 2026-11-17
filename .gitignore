@@ -9,6 +9,9 @@ android/.gradle/
 android/**/build/
 android/local.properties
 android/captures/
+android/keystore/
+*.apk
+*.aab
 
 # Filter pipeline artifacts
 filters/cache/

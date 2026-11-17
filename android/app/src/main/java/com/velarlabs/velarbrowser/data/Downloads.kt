@@ -1,0 +1,65 @@
+package com.velarlabs.velarbrowser.data
+
+import android.app.DownloadManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.widget.Toast
+import androidx.core.content.ContextCompat
+
+object Downloads {
+    fun enqueue(
+        context: Context,
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?
+    ): Boolean {
+        if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) {
+            Toast.makeText(context, "Download não suportado", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+        return try {
+            val request = DownloadManager.Request(Uri.parse(url))
+            request.setMimeType(mimeType)
+            request.setTitle(fileName)
+            request.setDescription("Velar Browser")
+            request.setNotificationVisibility(
+                DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+            )
+            if (!userAgent.isNullOrBlank()) {
+                request.addRequestHeader("User-Agent", userAgent)
+            }
+            CookieManager.getInstance().getCookie(url)?.let {
+                request.addRequestHeader("Cookie", it)
+            }
+            val canUsePublicDir = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+                ContextCompat.checkSelfPermission(
+                    context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ) == PackageManager.PERMISSION_GRANTED
+            if (canUsePublicDir) {
+                request.setDestinationInExternalPublicDir(
+                    Environment.DIRECTORY_DOWNLOADS, fileName
+                )
+            } else {
+                request.setDestinationInExternalFilesDir(
+                    context, Environment.DIRECTORY_DOWNLOADS, fileName
+                )
+            }
+            val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            manager.enqueue(request)
+            Toast.makeText(context, "Baixando: $fileName", Toast.LENGTH_SHORT).show()
+            true
+        } catch (t: Throwable) {
+            Toast.makeText(
+                context, "Não foi possível iniciar o download", Toast.LENGTH_LONG
+            ).show()
+            false
+        }
+    }
+}

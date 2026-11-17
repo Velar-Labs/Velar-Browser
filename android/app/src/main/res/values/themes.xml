@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Velar" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/velar_accent</item>
+        <item name="colorPrimaryDark">@color/velar_surface</item>
+        <item name="colorAccent">@color/velar_accent</item>
+        <item name="android:colorBackground">@color/velar_bg</item>
+        <item name="android:windowBackground">@color/velar_bg</item>
+        <item name="android:textColorPrimary">@color/velar_text</item>
+        <item name="android:textColorSecondary">@color/velar_text_secondary</item>
+        <item name="android:statusBarColor">@color/velar_surface</item>
+        <item name="android:navigationBarColor">@color/velar_surface</item>
+        <item name="android:windowLightStatusBar">@bool/velar_light_status_bar</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>
