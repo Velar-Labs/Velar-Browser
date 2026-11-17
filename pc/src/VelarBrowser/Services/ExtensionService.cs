@@ -16,13 +16,19 @@ public sealed record InstalledExtension(
     string Version,
     string Description,
     string? IconPath,
-    bool IsEnabled)
+    bool IsEnabled,
+    string? PopupUrl = null,
+    string? OptionsUrl = null)
 {
     public string Initial => string.IsNullOrEmpty(Name) ? "?" : Name[..1].ToUpperInvariant();
 
     public string VersionText => string.IsNullOrWhiteSpace(Version) ? "" : "Versão " + Version;
 
     public string StoreUrl => "https://chromewebstore.google.com/detail/" + Id;
+
+    public bool HasPopup => !string.IsNullOrWhiteSpace(PopupUrl);
+
+    public bool HasOptions => !string.IsNullOrWhiteSpace(OptionsUrl);
 }
 
 public sealed partial class ExtensionService
@@ -331,6 +337,7 @@ public sealed partial class ExtensionService
             .Select(e =>
             {
                 var manifest = ReadManifest(e.Id);
+                var pages = ReadPageUrls(e.Id);
                 var name = string.IsNullOrWhiteSpace(e.Name) ? e.Id : e.Name;
                 return new InstalledExtension(
                     e.Id,
@@ -338,7 +345,9 @@ public sealed partial class ExtensionService
                     manifest.Version,
                     manifest.Description,
                     manifest.IconPath,
-                    e.IsEnabled);
+                    e.IsEnabled,
+                    pages.PopupUrl,
+                    pages.OptionsUrl);
             })
             .OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
@@ -349,9 +358,50 @@ public sealed partial class ExtensionService
         if (_restoreTask == null && _profile != null) _restoreTask = RestoreInstalledAsync();
     }
 
-    private (string Version, string Description, string? IconPath) ReadManifest(string id)
+    // The extension's own popup and options page give the real action UI (uBlock, tradutor,
+    // QuillBot...). WebView2 serves them under chrome-extension://<profile-id>/.
+    private (string? PopupUrl, string? OptionsUrl) ReadPageUrls(string id)
     {
-        var sidecar = Path.Combine(Root, "meta-" + id + ".json");
+        var folder = LoadRegistry()
+            .FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase))?.Folder
+            ?? Path.Combine(Root, id);
+        var manifestPath = Path.Combine(folder, "manifest.json");
+        if (!File.Exists(manifestPath)) return (null, null);
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+            var root = doc.RootElement;
+            var popup = ReadDefaultPopup(root, "action")
+                        ?? ReadDefaultPopup(root, "browser_action")
+                        ?? ReadDefaultPopup(root, "page_action");
+            string? options = root.TryGetProperty("options_page", out var page) ? page.GetString() : null;
+            if (string.IsNullOrWhiteSpace(options)
+                && root.TryGetProperty("options_ui", out var ui)
+                && ui.ValueKind == JsonValueKind.Object
+                && ui.TryGetProperty("page", out var uiPage))
+            {
+                options = uiPage.GetString();
+            }
+            return (ChromeExtensionUrl(id, popup), ChromeExtensionUrl(id, options));
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return (null, null);
+        }
+    }
+
+    private static string? ReadDefaultPopup(JsonElement root, string property) =>
+        root.TryGetProperty(property, out var action)
+        && action.ValueKind == JsonValueKind.Object
+        && action.TryGetProperty("default_popup", out var popup)
+            ? popup.GetString()
+            : null;
+
+    private static string? ChromeExtensionUrl(string id, string? relative) =>
+        string.IsNullOrWhiteSpace(relative) ? null : $"chrome-extension://{id}/{relative.TrimStart('/')}";
+
+    private (string Version, string Description, string? IconPath) ReadManifest(string id)
+    {        var sidecar = Path.Combine(Root, "meta-" + id + ".json");
         if (File.Exists(sidecar))
         {
             try
@@ -626,7 +676,12 @@ public sealed partial class ExtensionService
     }
 
     public static CoreWebView2EnvironmentOptions CreateOptions() =>
-        new() { AreBrowserExtensionsEnabled = true };
+        new()
+        {
+            AreBrowserExtensionsEnabled = true,
+            // Share one renderer per site and cap the process count to keep RAM low.
+            AdditionalBrowserArguments = "--process-per-site --renderer-process-limit=8"
+        };
 
     public static string? ParseExtensionId(string? input)
     {

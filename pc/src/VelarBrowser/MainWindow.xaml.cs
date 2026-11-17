@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -59,6 +60,15 @@ public partial class MainWindow : Window
     {
         get => (bool)GetValue(RailCompactProperty);
         set => SetValue(RailCompactProperty, value);
+    }
+
+    public static readonly DependencyProperty AlwaysHideTabCloseProperty = DependencyProperty.Register(
+        nameof(AlwaysHideTabClose), typeof(bool), typeof(MainWindow), new PropertyMetadata(false));
+
+    public bool AlwaysHideTabClose
+    {
+        get => (bool)GetValue(AlwaysHideTabCloseProperty);
+        set => SetValue(AlwaysHideTabCloseProperty, value);
     }
 
     public MainWindow(ProfileStore profile, RuleStore rules, ThemeService theme, SettingsSection? startupSection = null)
@@ -226,11 +236,43 @@ public partial class MainWindow : Window
         ExtensionBar.Visibility = enabled.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void ExtensionBadge_Click(object sender, RoutedEventArgs e)
+    private async void ExtensionBadge_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: InstalledExtension extension } button) return;
+        if (extension.PopupUrl is { Length: > 0 } popupUrl)
+        {
+            try
+            {
+                var environment = await GetEnvironmentAsync(false);
+                var window = new ExtensionWindow(environment, popupUrl, extension.Name, compact: true)
+                {
+                    Owner = this,
+                    OpenUrl = target => _ = NewTabAsync(target, false)
+                };
+                window.Show();
+                window.PlaceNear(button);
+                return;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException
+                                           or System.Runtime.InteropServices.COMException)
+            {
+                StatusText.Text = "Falha ao abrir a extensão: " + ex.Message;
+            }
+        }
+        ShowExtensionInfo(extension, button);
+    }
+
+    private void ExtensionBadge_RightClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: InstalledExtension extension } button) return;
+        ShowExtensionInfo(extension, button);
+        e.Handled = true;
+    }
+
+    private void ShowExtensionInfo(InstalledExtension extension, FrameworkElement target)
+    {
         ExtensionPopup.DataContext = extension;
-        ExtensionPopup.PlacementTarget = button;
+        ExtensionPopup.PlacementTarget = target;
         ExtensionPopupStatus.Text = "";
         ExtensionPopupToggle.IsChecked = extension.IsEnabled;
         ExtensionPopup.IsOpen = true;
@@ -245,6 +287,7 @@ public partial class MainWindow : Window
             await _extensions.SetEnabledAsync(extension.Id, enable);
             ExtensionPopupStatus.Text = enable ? "Extensão ativada." : "Extensão desativada.";
             await RefreshExtensionBadgesAsync();
+            ReloadExtensionTabs();
             if (!enable) ExtensionPopup.IsOpen = false;
         }
         catch (Exception ex) when (ex is InvalidOperationException
@@ -266,6 +309,7 @@ public partial class MainWindow : Window
             await _extensions.RemoveAsync(extension.Id);
             ExtensionPopup.IsOpen = false;
             await RefreshExtensionBadgesAsync();
+            ReloadExtensionTabs();
             StatusText.Text = $"{extension.Name} removida.";
         }
         catch (Exception ex) when (ex is InvalidOperationException
@@ -278,7 +322,24 @@ public partial class MainWindow : Window
     private void ExtensionPopupSettings_Click(object sender, RoutedEventArgs e)
     {
         ExtensionPopup.IsOpen = false;
+        if (ExtensionPopup.DataContext is not InstalledExtension extension) return;
+        if (extension.OptionsUrl is { Length: > 0 } optionsUrl)
+        {
+            _ = NewTabAsync(optionsUrl, false);
+            return;
+        }
         DeferSettings(SettingsSection.Extensions);
+    }
+
+    private void ReloadExtensionTabs()
+    {
+        foreach (var tab in _tabs.Tabs)
+        {
+            if (tab.IsPrivate || tab.WebView?.CoreWebView2 is not { } core) continue;
+            if (IsInternal(tab.Url)) continue;
+            try { core.Reload(); }
+            catch (InvalidOperationException) { }
+        }
     }
 
     private void ExtensionPopupClose_Click(object sender, RoutedEventArgs e) =>
@@ -323,7 +384,7 @@ public partial class MainWindow : Window
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = true;
         core.Profile.IsPasswordAutosaveEnabled = _profile.Settings.SavePasswords;
-        core.Profile.IsGeneralAutofillEnabled = _profile.Settings.SavePasswords;
+        core.Profile.IsGeneralAutofillEnabled = _profile.Settings.AutofillSuggestions;
         _shields.Attach(tab, core);
         _cosmetics.Attach(tab, core);
         _downloads.Attach(core);
@@ -363,6 +424,12 @@ public partial class MainWindow : Window
         core.DocumentTitleChanged += (_, _) =>
         {
             if (!string.IsNullOrWhiteSpace(core.DocumentTitle)) tab.Title = core.DocumentTitle;
+        };
+        core.ContainsFullScreenElementChanged += (_, _) =>
+        {
+            if (!ReferenceEquals(_tabs.Active, tab)) return;
+            _pageFullscreen = core.ContainsFullScreenElement;
+            RefreshImmersive();
         };
         core.NewWindowRequested += (_, args) =>
         {
@@ -577,6 +644,7 @@ public partial class MainWindow : Window
     private void OnActiveChanged(BrowserTab? tab)
     {
         UpdateWebVisibility();
+        UpdateImmersiveFromActiveTab();
         UpdateAddress();
         UpdateShieldUi();
         UpdateBookmarkButton();
@@ -590,7 +658,11 @@ public partial class MainWindow : Window
         }
         else
         {
-            if (tab.WebView.CoreWebView2 is { IsSuspended: true } core) core.Resume();
+            if (tab.WebView.CoreWebView2 is { IsSuspended: true } core)
+            {
+                core.Resume();
+                core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+            }
             tab.WebView.Focus();
         }
     }
@@ -604,7 +676,7 @@ public partial class MainWindow : Window
             tab.WebView.Visibility = isActive ? Visibility.Visible : Visibility.Collapsed;
             try
             {
-                if (tab.WebView.CoreWebView2 is { } core)
+                if (tab.WebView.CoreWebView2 is { IsSuspended: false } core)
                 {
                     core.MemoryUsageTargetLevel = isActive
                         ? CoreWebView2MemoryUsageTargetLevel.Normal
@@ -620,6 +692,11 @@ public partial class MainWindow : Window
 
     private void CloseTab(BrowserTab tab)
     {
+        if (ReferenceEquals(_tabs.Active, tab) && _pageFullscreen)
+        {
+            _pageFullscreen = false;
+            RefreshImmersive();
+        }
         var view = tab.WebView;
         tab.WebView = null;
         if (view != null)
@@ -638,19 +715,27 @@ public partial class MainWindow : Window
     private void HibernateIdleTabs()
     {
         // Suspend background tabs quickly (Chromium keeps their JS alive without rendering),
-        // then discard them entirely after the configured idle time.
+        // then discard them entirely after the configured idle time. Tabs playing audio stay
+        // untouched so YouTube and music sites never pause on their own.
         var suspendCutoff = DateTime.UtcNow.AddMinutes(-2);
         foreach (var tab in _tabs.Tabs)
         {
             if (ReferenceEquals(tab, _tabs.Active) || tab.IsLoading) continue;
             var core = tab.WebView?.CoreWebView2;
             if (core == null || core.IsSuspended || tab.LastAccess > suspendCutoff) continue;
-            try { _ = core.TrySuspendAsync(); } catch (InvalidOperationException) { }
+            if (core.IsDocumentPlayingAudio) continue;
+            try
+            {
+                core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+                _ = core.TrySuspendAsync();
+            }
+            catch (InvalidOperationException) { }
         }
 
         foreach (var tab in TabHibernator.FindIdle(_tabs.Tabs, _tabs.Active,
                      _profile.Settings.HibernateMinutes, DateTime.UtcNow))
         {
+            if (tab.WebView?.CoreWebView2 is { IsDocumentPlayingAudio: true }) continue;
             var view = tab.WebView;
             tab.WebView = null;
             if (view != null)
@@ -812,9 +897,10 @@ public partial class MainWindow : Window
     private void ApplyBookmarksBar()
     {
         if (BookmarksBar is null) return;
-        var show = _profile.Settings.ShowBookmarksBar;
+        var show = _profile.Settings.ShowBookmarksBar && !_immersive;
         BookmarksBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (BookmarksBarToggleItem != null) BookmarksBarToggleItem.IsChecked = show;
+        BookmarksChromeRow.Height = show ? GridLength.Auto : new GridLength(0);
+        if (BookmarksBarToggleItem != null) BookmarksBarToggleItem.IsChecked = _profile.Settings.ShowBookmarksBar;
         if (show) BookmarksBarList.Items.Refresh();
     }
 
@@ -1036,26 +1122,28 @@ public partial class MainWindow : Window
         var collapsed = vertical && _profile.Settings.TabRailCollapsed;
         var compact = _profile.Settings.CompactTabs;
         var railWidth = compact ? 84 : Math.Clamp(_profile.Settings.TabRailWidth, MinRailWidth, MaxRailWidth);
+        var railRight = _profile.Settings.VerticalTabsRight;
+        var railVisible = vertical && !collapsed && !_immersive;
+        AlwaysHideTabClose = _profile.Settings.AlwaysHideTabClose;
+        HomeButton.Visibility = _profile.Settings.ShowHomeButton ? Visibility.Visible : Visibility.Collapsed;
+        TabRailScroll.VerticalScrollBarVisibility = _profile.Settings.RailScrollbars
+            ? ScrollBarVisibility.Auto
+            : ScrollBarVisibility.Hidden;
         TabStrip.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
         NewTabButton.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
-        TabRail.Visibility = vertical && !collapsed ? Visibility.Visible : Visibility.Collapsed;
-        RailSplitter.Visibility = TabRail.Visibility == Visibility.Visible && !compact
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        if (TabRail.Visibility == Visibility.Visible)
-        {
-            RailColumn.MinWidth = MinRailWidth;
-            RailColumn.MaxWidth = MaxRailWidth;
-            RailColumn.Width = new GridLength(railWidth);
-            RailSplitterColumn.Width = compact ? new GridLength(0) : new GridLength(5);
-        }
-        else
-        {
-            RailColumn.MinWidth = 0;
-            RailColumn.MaxWidth = double.PositiveInfinity;
-            RailColumn.Width = new GridLength(0);
-            RailSplitterColumn.Width = new GridLength(0);
-        }
+        TabRail.Visibility = railVisible ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetColumn(TabRail, railRight ? 4 : 0);
+        Grid.SetColumn(RailSplitter, railRight ? 3 : 1);
+        TabRail.BorderThickness = railRight ? new Thickness(1, 0, 0, 0) : new Thickness(0, 0, 1, 0);
+        RailSplitter.Visibility = railVisible && !compact ? Visibility.Visible : Visibility.Collapsed;
+        RailColumn.MinWidth = railVisible && !railRight ? MinRailWidth : 0;
+        RailColumn.MaxWidth = railVisible && !railRight ? MaxRailWidth : double.PositiveInfinity;
+        RailRightColumn.MinWidth = railVisible && railRight ? MinRailWidth : 0;
+        RailRightColumn.MaxWidth = railVisible && railRight ? MaxRailWidth : double.PositiveInfinity;
+        RailColumn.Width = new GridLength(railVisible && !railRight ? railWidth : 0);
+        RailRightColumn.Width = new GridLength(railVisible && railRight ? railWidth : 0);
+        RailSplitterColumn.Width = new GridLength(railVisible && !railRight && !compact ? 5 : 0);
+        RailRightSplitterColumn.Width = new GridLength(railVisible && railRight && !compact ? 5 : 0);
         TabRailToggle.Visibility = vertical ? Visibility.Visible : Visibility.Collapsed;
         TabRailToggle.Content = collapsed ? "\uE76C" : "\uE76B";
         TabRailToggle.ToolTip = collapsed ? "Mostrar barra de abas" : "Soltar barra de abas";
@@ -1064,6 +1152,142 @@ public partial class MainWindow : Window
         MenuVerticalTabs.IsChecked = vertical;
         UpdateRailCompactState();
     }
+
+    private bool _pageFullscreen;
+    private bool _windowFullscreen;
+    private bool _immersive;
+    private bool _panelWasOpen;
+
+    private void RefreshImmersive()
+    {
+        var on = _pageFullscreen || _windowFullscreen;
+        if (on == _immersive) return;
+        _immersive = on;
+        TitleChromeRow.Height = on ? new GridLength(0) : new GridLength(40);
+        ToolbarChromeRow.Height = on ? new GridLength(0) : new GridLength(46);
+        StatusChromeRow.Height = on ? new GridLength(0) : new GridLength(24);
+        StatusBar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        ExitFullscreenButton.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (on && PanelHost.Visibility == Visibility.Visible)
+        {
+            _panelWasOpen = true;
+            PanelHost.Visibility = Visibility.Collapsed;
+        }
+        else if (!on && _panelWasOpen)
+        {
+            _panelWasOpen = false;
+            PanelHost.Visibility = Visibility.Visible;
+        }
+        ApplyTabLayout();
+        ApplyBookmarksBar();
+    }
+
+    private void UpdateImmersiveFromActiveTab()
+    {
+        _pageFullscreen = _tabs.Active?.WebView?.CoreWebView2?.ContainsFullScreenElement == true;
+        RefreshImmersive();
+    }
+
+    private void ExitFullscreen_Click(object sender, RoutedEventArgs e)
+    {
+        if (_windowFullscreen) LeaveWindowFullscreen();
+        if (_tabs.Active?.WebView?.CoreWebView2 is { } core)
+        {
+            try { _ = core.ExecuteScriptAsync("document.exitFullscreen && document.exitFullscreen();"); }
+            catch (InvalidOperationException) { }
+        }
+        _pageFullscreen = false;
+        RefreshImmersive();
+    }
+
+    private Rect _restoreBounds = Rect.Empty;
+    private WindowState _restoreState = WindowState.Normal;
+
+    private void ToggleWindowFullscreen()
+    {
+        if (_windowFullscreen) LeaveWindowFullscreen();
+        else EnterWindowFullscreen();
+        RefreshImmersive();
+    }
+
+    private void EnterWindowFullscreen()
+    {
+        _windowFullscreen = true;
+        _restoreState = WindowState;
+        _restoreBounds = _restoreState == WindowState.Normal
+            ? new Rect(Left, Top, Width, Height)
+            : Rect.Empty;
+        WindowState = WindowState.Normal;
+        var bounds = MonitorBounds();
+        if (bounds is { } rect)
+        {
+            Left = rect.Left;
+            Top = rect.Top;
+            Width = rect.Width;
+            Height = rect.Height;
+        }
+        Topmost = true;
+    }
+
+    private void LeaveWindowFullscreen()
+    {
+        _windowFullscreen = false;
+        Topmost = false;
+        if (_restoreState == WindowState.Maximized)
+        {
+            WindowState = WindowState.Maximized;
+        }
+        else if (_restoreBounds is { IsEmpty: false } bounds)
+        {
+            Left = bounds.Left;
+            Top = bounds.Top;
+            Width = bounds.Width;
+            Height = bounds.Height;
+        }
+        _restoreBounds = Rect.Empty;
+    }
+
+    private Rect? MonitorBounds()
+    {
+        var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return null;
+        var monitor = MonitorFromWindow(handle, 2);
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfo(monitor, ref info)) return null;
+        var toDip = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice;
+        if (toDip is null)
+        {
+            return new Rect(0, 0, info.rcMonitor.Right - info.rcMonitor.Left,
+                info.rcMonitor.Bottom - info.rcMonitor.Top);
+        }
+        var topLeft = toDip.Value.Transform(new Point(info.rcMonitor.Left, info.rcMonitor.Top));
+        var bottomRight = toDip.Value.Transform(new Point(info.rcMonitor.Right, info.rcMonitor.Bottom));
+        return new Rect(topLeft, bottomRight);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
 
     private const double MinRailWidth = 64;
     private const double MaxRailWidth = 420;
@@ -1080,7 +1304,8 @@ public partial class MainWindow : Window
     {
         if (TabRail.Visibility != Visibility.Visible) return;
         var width = Math.Clamp(TabRail.ActualWidth, MinRailWidth, MaxRailWidth);
-        RailColumn.Width = new GridLength(width);
+        if (_profile.Settings.VerticalTabsRight) RailRightColumn.Width = new GridLength(width);
+        else RailColumn.Width = new GridLength(width);
         _profile.Settings.TabRailWidth = width;
         _profile.Save();
         UpdateRailCompactState();
@@ -1092,7 +1317,9 @@ public partial class MainWindow : Window
         {
             Owner = this,
             InitialSection = section,
-            OpenUrl = url => _ = NewTabAsync(url, false)
+            OpenUrl = url => _ = NewTabAsync(url, false),
+            ClearDataAsync = ClearBrowsingDataAsync,
+            ReloadExtensions = ReloadExtensionTabs
         };
         if (dialog.ShowDialog() != true) return;
         _theme.Apply(_profile.Settings.Theme, _profile.Settings.AccentColor);
@@ -1103,7 +1330,7 @@ public partial class MainWindow : Window
         {
             if (tab.WebView?.CoreWebView2 is not { } core) continue;
             core.Profile.IsPasswordAutosaveEnabled = _profile.Settings.SavePasswords;
-            core.Profile.IsGeneralAutofillEnabled = _profile.Settings.SavePasswords;
+            core.Profile.IsGeneralAutofillEnabled = _profile.Settings.AutofillSuggestions;
         }
         _ = RefreshExtensionBadgesAsync();
         HistoryList.Items.Refresh();
@@ -1145,6 +1372,16 @@ public partial class MainWindow : Window
         }
     }
 
+    private void TabRoot_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Middle || !_profile.Settings.MiddleClickClosesTabs) return;
+        if (sender is FrameworkElement { DataContext: BrowserTab tab })
+        {
+            CloseTab(tab);
+            e.Handled = true;
+        }
+    }
+
     private void TabClose_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { Tag: BrowserTab tab }) CloseTab(tab);
@@ -1179,6 +1416,11 @@ public partial class MainWindow : Window
         else if (e.Key == Key.F5)
         {
             ReloadActive();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F11)
+        {
+            ToggleWindowFullscreen();
             e.Handled = true;
         }
     }
@@ -1314,6 +1556,55 @@ public partial class MainWindow : Window
     private void MenuBookmarks_Click(object sender, RoutedEventArgs e) => ShowPanel(PanelKind.Bookmarks);
 
     private void MenuDownloads_Click(object sender, RoutedEventArgs e) => ShowPanel(PanelKind.Downloads);
+
+    private async void MenuClearData_Click(object sender, RoutedEventArgs e) => await OpenClearDataAsync();
+
+    private async Task OpenClearDataAsync()
+    {
+        var dialog = new ClearDataWindow { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Request is not { } request) return;
+        if (await ClearBrowsingDataAsync(request))
+        {
+            StatusText.Text = "Dados de navegação excluídos.";
+        }
+    }
+
+    private async Task<bool> ClearBrowsingDataAsync(ClearDataRequest request)
+    {
+        var core = _tabs.Tabs.Select(t => t.WebView?.CoreWebView2).FirstOrDefault(c => c != null);
+        if (core == null)
+        {
+            StatusText.Text = "O navegador ainda não iniciou.";
+            return false;
+        }
+        try
+        {
+            var kinds = request.ToWebViewKinds();
+            if (kinds != default)
+            {
+                if (request.Start is { } start)
+                {
+                    await core.Profile.ClearBrowsingDataAsync(kinds, start, request.End);
+                }
+                else
+                {
+                    await core.Profile.ClearBrowsingDataAsync(kinds);
+                }
+            }
+            if (request.Has(ClearDataKinds.History))
+            {
+                _profile.ClearHistory(request.Start);
+                HistoryList.Items.Refresh();
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException
+                                       or System.Runtime.InteropServices.COMException)
+        {
+            StatusText.Text = "Falha ao excluir dados: " + ex.Message;
+            return false;
+        }
+    }
 
     private void MenuPasswords_Click(object sender, RoutedEventArgs e) =>
         DeferSettings(SettingsSection.Data);

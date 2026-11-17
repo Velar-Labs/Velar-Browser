@@ -24,6 +24,12 @@ public sealed class AppSettings
     public double TabRailWidth { get; set; } = 228;
     public bool CompactTabs { get; set; }
     public bool ShowBookmarksBar { get; set; } = true;
+    public bool MiddleClickClosesTabs { get; set; } = true;
+    public bool AlwaysHideTabClose { get; set; }
+    public bool VerticalTabsRight { get; set; }
+    public bool RailScrollbars { get; set; }
+    public bool ShowHomeButton { get; set; } = true;
+    public bool AutofillSuggestions { get; set; } = true;
     public string AccentColor { get; set; } = "green";
     public string NewTabBackground { get; set; } = "photo";
     public long TotalBlocked { get; set; }

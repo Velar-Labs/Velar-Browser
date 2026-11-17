@@ -26,7 +26,8 @@
         <DataTemplate x:Key="HorizontalTabTemplate">
             <Border x:Name="TabRoot" Height="30" MinWidth="118" MaxWidth="210"
                     Margin="0,5,4,0" Padding="8,0" CornerRadius="8"
-                    MouseLeftButtonDown="TabRoot_MouseLeftButtonDown">
+                    MouseLeftButtonDown="TabRoot_MouseLeftButtonDown"
+                    PreviewMouseDown="TabRoot_PreviewMouseDown">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Background" Value="{DynamicResource TabInactiveBg}" />
@@ -72,15 +73,26 @@
                                TextTrimming="CharacterEllipsis" />
                     <Button Grid.Column="2" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets"
                             FontSize="9" Width="20" Height="20" Padding="0"
-                            Style="{StaticResource IconButton}" Tag="{Binding}"
-                            Click="TabClose_Click" ToolTip="Fechar aba" />
+                            Tag="{Binding}" Click="TabClose_Click" ToolTip="Fechar aba">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding AlwaysHideTabClose, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                 Value="True">
+                                        <Setter Property="Visibility" Value="Hidden" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                 </Grid>
             </Border>
         </DataTemplate>
 
         <DataTemplate x:Key="VerticalTabTemplate">
             <Border x:Name="TabRoot" CornerRadius="8"
-                    MouseLeftButtonDown="TabRoot_MouseLeftButtonDown" ToolTip="{Binding DisplayTitle}">
+                    MouseLeftButtonDown="TabRoot_MouseLeftButtonDown"
+                    PreviewMouseDown="TabRoot_PreviewMouseDown" ToolTip="{Binding DisplayTitle}">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Background" Value="Transparent" />
@@ -204,7 +216,29 @@
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
                                                  Value="True">
-                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Setter Property="Visibility" Value="Hidden" />
+                                        <Setter Property="Width" Value="15" />
+                                        <Setter Property="Height" Value="15" />
+                                        <Setter Property="FontSize" Value="7" />
+                                        <Setter Property="Padding" Value="0" />
+                                        <Setter Property="HorizontalAlignment" Value="Right" />
+                                        <Setter Property="VerticalAlignment" Value="Top" />
+                                        <Setter Property="Margin" Value="0,-1,-1,0" />
+                                        <Setter Property="Background" Value="{DynamicResource PanelBg}" />
+                                        <Setter Property="ToolTip" Value="Fechar aba" />
+                                    </DataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                       Value="True" />
+                                            <Condition Binding="{Binding IsMouseOver, ElementName=TabRoot}"
+                                                       Value="True" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </MultiDataTrigger>
+                                    <DataTrigger Binding="{Binding AlwaysHideTabClose, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                 Value="True">
+                                        <Setter Property="Visibility" Value="Hidden" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -216,13 +250,13 @@
     </Window.Resources>
 
     <Border x:Name="RootBorder" Background="{DynamicResource WindowBg}">
-        <Grid>
+        <Grid x:Name="RootGrid">
             <Grid.RowDefinitions>
-                <RowDefinition Height="40" />
-                <RowDefinition Height="46" />
-                <RowDefinition Height="Auto" />
+                <RowDefinition x:Name="TitleChromeRow" Height="40" />
+                <RowDefinition x:Name="ToolbarChromeRow" Height="46" />
+                <RowDefinition x:Name="BookmarksChromeRow" Height="Auto" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="24" />
+                <RowDefinition x:Name="StatusChromeRow" Height="24" />
             </Grid.RowDefinitions>
 
             <Border Grid.Row="0" Background="{DynamicResource ChromeBg}"
@@ -315,7 +349,7 @@
                         <Button Grid.Column="3" Content="&#xE72C;" FontFamily="Segoe MDL2 Assets"
                                 FontSize="14" Width="32" Height="32" VerticalAlignment="Center"
                                 Style="{StaticResource IconButton}" Click="Reload_Click" ToolTip="Recarregar" />
-                        <Button Grid.Column="4" Content="&#xE80F;" FontFamily="Segoe MDL2 Assets"
+                        <Button x:Name="HomeButton" Grid.Column="4" Content="&#xE80F;" FontFamily="Segoe MDL2 Assets"
                                 FontSize="14" Width="32" Height="32" VerticalAlignment="Center"
                                 Style="{StaticResource IconButton}" Click="Home_Click" ToolTip="Início" />
 
@@ -390,7 +424,8 @@
                                     <Button Width="28" Height="28" Margin="1,0" Padding="0"
                                             Style="{StaticResource IconButton}"
                                             ToolTip="{Binding Name}" Tag="{Binding}"
-                                            Click="ExtensionBadge_Click">
+                                            Click="ExtensionBadge_Click"
+                                            MouseRightButtonUp="ExtensionBadge_RightClick">
                                         <Grid Width="16" Height="16">
                                             <TextBlock Text="{Binding Initial}" FontSize="11"
                                                        Foreground="{DynamicResource TextSecondary}"
@@ -414,6 +449,7 @@
                                     <MenuItem Header="Histórico" Click="MenuHistory_Click" />
                                     <MenuItem Header="Favoritos" Click="MenuBookmarks_Click" />
                                     <MenuItem Header="Downloads" Click="MenuDownloads_Click" />
+                                    <MenuItem Header="Excluir dados de navegação…" Click="MenuClearData_Click" />
                                     <MenuItem Header="Senhas e logins" Click="MenuPasswords_Click" />
                                     <MenuItem Header="Traduzir página" Click="MenuTranslate_Click" />
                                     <Separator />
@@ -497,6 +533,8 @@
                     <ColumnDefinition x:Name="RailColumn" Width="228" />
                     <ColumnDefinition x:Name="RailSplitterColumn" Width="5" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition x:Name="RailRightSplitterColumn" Width="0" />
+                    <ColumnDefinition x:Name="RailRightColumn" Width="0" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
@@ -546,7 +584,7 @@
                             </Button>
                         </Grid>
 
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden"
+                        <ScrollViewer x:Name="TabRailScroll" Grid.Row="1" VerticalScrollBarVisibility="Hidden"
                                       HorizontalScrollBarVisibility="Disabled"
                                       PanningMode="VerticalOnly">
                             <StackPanel Margin="0,0,0,2">
@@ -598,7 +636,7 @@
                 <Grid x:Name="WebHost" Grid.Column="2" Background="{DynamicResource WindowBg}"
                       ClipToBounds="True" />
 
-                <Border x:Name="PanelHost" Grid.Column="3" Width="390"
+                <Border x:Name="PanelHost" Grid.Column="5" Width="390"
                         Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource Border}"
                         BorderThickness="1,0,0,0" Visibility="Collapsed">
                     <Grid>
@@ -812,7 +850,7 @@
                 </Border>
             </Popup>
 
-            <Border Grid.Row="4" Background="{DynamicResource ChromeBg}"
+            <Border x:Name="StatusBar" Grid.Row="4" Background="{DynamicResource ChromeBg}"
                     BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0">
                 <Grid Margin="10,0">
                     <Grid.ColumnDefinitions>
@@ -832,6 +870,12 @@
                                Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" />
                 </Grid>
             </Border>
+
+            <Button x:Name="ExitFullscreenButton" Grid.RowSpan="5" Panel.ZIndex="20"
+                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,12,16,0"
+                    Content="Sair da tela cheia" Padding="12,7" FontSize="12" Visibility="Collapsed"
+                    Style="{StaticResource IconButton}" Click="ExitFullscreen_Click"
+                    Background="#D9000000" Foreground="White" />
         </Grid>
     </Border>
 </Window>

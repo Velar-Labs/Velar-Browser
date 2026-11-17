@@ -1,0 +1,146 @@
+<Window x:Class="VelarBrowser.Views.ClearDataWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Excluir dados de navegação"
+        Width="520" Height="620"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        Background="{DynamicResource WindowBg}"
+        Foreground="{DynamicResource TextPrimary}"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
+        FontSize="13"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" />
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <Style x:Key="RowTitle" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,2" />
+        </Style>
+        <Style x:Key="RowHint" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="26,0,0,10" />
+        </Style>
+        <Style x:Key="ItemCheck" TargetType="CheckBox">
+            <Setter Property="Margin" Value="0,0,0,2" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+        <Style x:Key="PrimaryButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource Accent}" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Padding" Value="16,8" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.9" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.8" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border BorderBrush="{DynamicResource Border}" BorderThickness="1"
+            Background="{DynamicResource WindowBg}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="44" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Border Background="{DynamicResource ChromeBg}" BorderBrush="{DynamicResource Border}"
+                    BorderThickness="0,0,0,1" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <Grid Margin="18,0,6,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Excluir dados de navegação" FontSize="15" FontWeight="SemiBold"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets"
+                            Style="{StaticResource WindowButton}" Click="Cancel_Click" ToolTip="Fechar" />
+                </Grid>
+            </Border>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="24,20,24,8">
+                <StackPanel>
+                    <TextBlock Text="Intervalo de tempo" Style="{StaticResource RowTitle}" />
+                    <ComboBox x:Name="RangeCombo" Width="280" HorizontalAlignment="Left" Margin="0,6,0,20">
+                        <ComboBoxItem Content="Última hora" />
+                        <ComboBoxItem Content="Últimas 24 horas" />
+                        <ComboBoxItem Content="Últimos 7 dias" />
+                        <ComboBoxItem Content="Últimas 4 semanas" />
+                        <ComboBoxItem Content="Desde o começo" />
+                    </ComboBox>
+
+                    <TextBlock Text="O que excluir" Style="{StaticResource RowTitle}" Margin="0,0,0,8" />
+
+                    <CheckBox x:Name="HistoryCheck" Content="Histórico de navegação"
+                              Style="{StaticResource ItemCheck}" IsChecked="True" />
+                    <TextBlock Text="Páginas visitadas e pesquisas feitas na barra de endereço."
+                               Style="{StaticResource RowHint}" />
+
+                    <CheckBox x:Name="DownloadsCheck" Content="Histórico de downloads"
+                              Style="{StaticResource ItemCheck}" IsChecked="True" />
+                    <TextBlock Text="A lista de arquivos baixados. Os arquivos em si não são apagados."
+                               Style="{StaticResource RowHint}" />
+
+                    <CheckBox x:Name="CookiesCheck" Content="Cookies e outros dados do site"
+                              Style="{StaticResource ItemCheck}" IsChecked="True" />
+                    <TextBlock Text="Sessões, preferências e armazenamento local dos sites."
+                               Style="{StaticResource RowHint}" />
+
+                    <CheckBox x:Name="CacheCheck" Content="Arquivos e imagens em cache"
+                              Style="{StaticResource ItemCheck}" IsChecked="True" />
+                    <TextBlock Text="Cópias temporárias de páginas para carregar mais rápido."
+                               Style="{StaticResource RowHint}" />
+
+                    <CheckBox x:Name="PasswordsCheck" Content="Senhas e preenchimento automático"
+                              Style="{StaticResource ItemCheck}" />
+                    <TextBlock Text="Logins salvos pelo preenchimento do Windows e dados de formulários."
+                               Style="{StaticResource RowHint}" />
+
+                    <CheckBox x:Name="PermissionsCheck" Content="Permissões do site"
+                              Style="{StaticResource ItemCheck}" />
+                    <TextBlock Text="Decisões de câmera, microfone, localização e notificações por site."
+                               Style="{StaticResource RowHint}" />
+
+                    <TextBlock x:Name="StatusText" Style="{StaticResource RowHint}"
+                               Margin="0,6,0,0" Foreground="{DynamicResource Danger}" />
+                    <TextBlock Text="Os favoritos e as extensões instaladas são mantidos."
+                               Style="{StaticResource RowHint}" Margin="0,10,0,0" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <Border Grid.Row="2" Background="{DynamicResource ChromeBg}"
+                    BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="18,12">
+                    <Button Content="Cancelar" Padding="16,8" Cursor="Hand"
+                            Background="{DynamicResource InputBg}"
+                            Style="{StaticResource IconButton}" Click="Cancel_Click" />
+                    <Button x:Name="ClearButton" Content="Limpar agora" Margin="10,0,0,0"
+                            Style="{StaticResource PrimaryButton}" Click="Clear_Click" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

@@ -38,6 +38,10 @@ public partial class SettingsWindow : Window
 
     public Action<string>? OpenUrl { get; set; }
 
+    public Func<ClearDataRequest, Task<bool>>? ClearDataAsync { get; set; }
+
+    public Action? ReloadExtensions { get; set; }
+
     public SettingsWindow(ProfileStore profile, ThemeService theme, RuleStore rules, ExtensionService extensions)
     {
         InitializeComponent();
@@ -126,6 +130,12 @@ public partial class SettingsWindow : Window
         VerticalTabsBox.IsChecked = settings.VerticalTabs;
         RailCollapsedBox.IsChecked = settings.TabRailCollapsed;
         CompactTabsBox.IsChecked = settings.CompactTabs;
+        MiddleClickClosesTabsBox.IsChecked = settings.MiddleClickClosesTabs;
+        AlwaysHideTabCloseBox.IsChecked = settings.AlwaysHideTabClose;
+        VerticalTabsRightBox.IsChecked = settings.VerticalTabsRight;
+        RailScrollbarsBox.IsChecked = settings.RailScrollbars;
+        ShowHomeButtonBox.IsChecked = settings.ShowHomeButton;
+        AutofillSuggestionsBox.IsChecked = settings.AutofillSuggestions;
         RailWidthSlider.Value = Math.Clamp(settings.TabRailWidth, 64, 420);
         RailWidthLabel.Text = $"{Math.Round(RailWidthSlider.Value)} px";
         switch (settings.StartupMode)
@@ -367,6 +377,7 @@ public partial class SettingsWindow : Window
             ExtensionsStatusText.Text = enable
                 ? $"{extension.Name} ativada."
                 : $"{extension.Name} desativada.";
+            ReloadExtensions?.Invoke();
             await RefreshExtensionsAsync();
         }
         catch (Exception ex)
@@ -393,7 +404,8 @@ public partial class SettingsWindow : Window
         try
         {
             await _extensions.RemoveAsync(extension.Id);
-            ExtensionsStatusText.Text = $"{extension.Name} removida. Recarregue as páginas abertas.";
+            ExtensionsStatusText.Text = $"{extension.Name} removida.";
+            ReloadExtensions?.Invoke();
             await RefreshExtensionsAsync();
         }
         catch (Exception ex)
@@ -414,8 +426,9 @@ public partial class SettingsWindow : Window
         try
         {
             var name = await _extensions.InstallFromWebStoreAsync(StoreUrlBox.Text);
-            ExtensionsStatusText.Text = $"{name} instalada. Recarregue as páginas abertas para ativar.";
+            ExtensionsStatusText.Text = $"{name} instalada. As páginas abertas serão recarregadas.";
             StoreUrlBox.Text = "";
+            ReloadExtensions?.Invoke();
             await RefreshExtensionsAsync();
         }
         catch (Exception ex)
@@ -436,6 +449,7 @@ public partial class SettingsWindow : Window
         {
             var name = await _extensions.InstallFromFolderAsync(dialog.FolderName);
             ExtensionsStatusText.Text = $"{name} instalada.";
+            ReloadExtensions?.Invoke();
             await RefreshExtensionsAsync();
         }
         catch (Exception ex)
@@ -443,6 +457,54 @@ public partial class SettingsWindow : Window
             ExtensionsStatusText.Text = "Não foi possível instalar: " + ex.Message;
         }
     }
+
+    private async void ClearData_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ClearDataWindow { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Request is not { } request) return;
+        ClearDataButton.IsEnabled = false;
+        DataStatusText.Text = "Excluindo…";
+        try
+        {
+            var ok = ClearDataAsync is null
+                ? ClearLocally(request)
+                : await ClearDataAsync(request);
+            DataStatusText.Text = ok
+                ? "Dados de navegação excluídos."
+                : "Não foi possível excluir os dados.";
+        }
+        catch (Exception ex)
+        {
+            DataStatusText.Text = "Falha ao excluir: " + ex.Message;
+        }
+        finally
+        {
+            ClearDataButton.IsEnabled = true;
+            UpdateDataCounts();
+        }
+    }
+
+    private bool ClearLocally(ClearDataRequest request)
+    {
+        if (request.Kinds.HasFlag(ClearDataKinds.History)) _profile.ClearHistory(request.Start);
+        return true;
+    }
+
+    private void ManageExtensions_Click(object sender, RoutedEventArgs e) => ContentScroll.ScrollToTop();
+
+    private void ExtensionShortcuts_Click(object sender, RoutedEventArgs e)
+    {
+        MessageBox.Show(this,
+            "Atalhos do Velar:\n\n" +
+            "Ctrl+T  nova aba\nCtrl+W  fechar aba\nCtrl+Shift+T  reabrir aba\n" +
+            "Ctrl+L  barra de endereço\nCtrl+F  localizar na página\nCtrl+R  recarregar\n" +
+            "Ctrl+Shift+E  abas laterais\nCtrl+,  configurações\nF11  tela cheia\n\n" +
+            "Extensões do WebView2 não registram atalhos próprios como no Chrome.",
+            "Atalhos do teclado", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void MoreExtensions_Click(object sender, RoutedEventArgs e) =>
+        OpenUrl?.Invoke("https://chromewebstore.google.com/category/extensions");
 
     private void ClearHistory_Click(object sender, RoutedEventArgs e)
     {
@@ -519,6 +581,12 @@ public partial class SettingsWindow : Window
         settings.VerticalTabs = VerticalTabsBox.IsChecked == true;
         settings.TabRailCollapsed = settings.VerticalTabs && RailCollapsedBox.IsChecked == true;
         settings.CompactTabs = CompactTabsBox.IsChecked == true;
+        settings.MiddleClickClosesTabs = MiddleClickClosesTabsBox.IsChecked == true;
+        settings.AlwaysHideTabClose = AlwaysHideTabCloseBox.IsChecked == true;
+        settings.VerticalTabsRight = VerticalTabsRightBox.IsChecked == true;
+        settings.RailScrollbars = RailScrollbarsBox.IsChecked == true;
+        settings.ShowHomeButton = ShowHomeButtonBox.IsChecked == true;
+        settings.AutofillSuggestions = AutofillSuggestionsBox.IsChecked == true;
         settings.TabRailWidth = Math.Round(RailWidthSlider.Value);
         settings.ShowBookmarksBar = BookmarksBarCombo.SelectedIndex != 1;
         settings.NewTabBackground = NewTabBackgroundCombo.SelectedIndex switch

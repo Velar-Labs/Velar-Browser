@@ -341,7 +341,25 @@
     background: var(--hover); border: 1px solid var(--glass-border);
   }
   .city:hover { border-color: var(--accent); }
-  .cities-panel { top: 130px; right: 260px; width: 250px; }
+  .cities-panel { top: 130px; right: 260px; width: 290px; }
+  .city-search { display: flex; gap: 6px; margin-top: 10px; }
+  .city-search input {
+    flex: 1; min-width: 0; padding: 8px 10px; border-radius: 9px; font-size: 12.5px;
+    background: var(--hover); border: 1px solid var(--glass-border); color: inherit; outline: none;
+  }
+  .city-search input:focus { border-color: var(--accent); }
+  .city-search button {
+    padding: 8px 12px; border-radius: 9px; font-size: 12.5px; flex: none;
+    background: var(--accent); border: 1px solid var(--accent); color: #06231c;
+  }
+  .city-status { font-size: 11.5px; color: var(--muted); margin-top: 8px; min-height: 14px; }
+  .city-results { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; max-height: 190px; overflow: auto; }
+  .city-result {
+    text-align: left; padding: 7px 10px; border-radius: 8px; font-size: 12px;
+    background: var(--hover); border: 1px solid transparent;
+  }
+  .city-result:hover { border-color: var(--accent); }
+  .city-result small { display: block; color: var(--muted); font-size: 10.5px; margin-top: 1px; }
 
   .hidden { display: none !important; }
 
@@ -488,7 +506,13 @@
 
 <div class="panel cities-panel" id="citiesPanel" role="dialog" aria-label="Escolher cidade">
   <h3>Escolher cidade</h3>
-  <p class="sub">Usada só para a previsão do tempo.</p>
+  <p class="sub">Digite qualquer cidade do mundo. Usada só para a previsão do tempo.</p>
+  <div class="city-search">
+    <input id="cityQuery" type="search" placeholder="Ex.: Lisboa, Tóquio, Nova York" autocomplete="off" />
+    <button id="citySearchBtn">Buscar</button>
+  </div>
+  <div class="city-status" id="cityStatus"></div>
+  <div class="city-results" id="cityResults"></div>
   <div class="cities" id="citiesList"></div>
 </div>
 
@@ -569,6 +593,7 @@
   var config = { searchTemplate: "https://www.google.com/search?q={0}", theme: "dark", engine: "Google", background: "photo", accent: "#2dd4a7", sites: [] };
   var selectedEngine = store.get("engine", "default");
   var city = store.get("city", CITIES[0].name);
+  var cityInfo = store.get("cityInfo", null);
   var prefs = store.get("widgets", { clock: true, weather: true, dock: true, ai: false });
 
   var $ = function (id) { return document.getElementById(id); };
@@ -747,6 +772,24 @@
     });
   }
 
+  function cityPlace(name) {
+    if (cityInfo && cityInfo.name === name) return cityInfo;
+    return CITIES.filter(function (item) { return item.name === name; })[0] || CITIES[0];
+  }
+
+  function selectCity(place) {
+    city = place.name;
+    cityInfo = { name: place.name, lat: place.lat, lon: place.lon, region: place.region || "" };
+    store.set("city", city);
+    store.set("cityInfo", cityInfo);
+    $("weatherCityText").textContent = city;
+    $("cityStatus").textContent = "";
+    $("cityResults").innerHTML = "";
+    $("cityQuery").value = "";
+    closePanels();
+    loadWeather();
+  }
+
   function renderCities() {
     var host = $("citiesList");
     host.innerHTML = "";
@@ -754,20 +797,61 @@
       var button = document.createElement("button");
       button.className = "city";
       button.textContent = item.name;
+      button.addEventListener("click", function () { selectCity(item); });
+      host.appendChild(button);
+    });
+  }
+
+  function renderCityResults(list) {
+    var host = $("cityResults");
+    host.innerHTML = "";
+    list.forEach(function (item) {
+      var button = document.createElement("button");
+      button.className = "city-result";
+      button.textContent = item.name;
+      var detail = [item.admin1, item.country].filter(Boolean).join(", ");
+      if (detail) {
+        var small = document.createElement("small");
+        small.textContent = detail;
+        button.appendChild(small);
+      }
       button.addEventListener("click", function () {
-        city = item.name;
-        store.set("city", city);
-        $("weatherCityText").textContent = city;
-        closePanels();
-        loadWeather();
+        selectCity({ name: item.name, lat: item.latitude, lon: item.longitude, region: detail });
       });
       host.appendChild(button);
     });
   }
 
+  var citySearchToken = 0;
+  function searchCity() {
+    var query = $("cityQuery").value.trim();
+    if (!query) return;
+    var token = ++citySearchToken;
+    $("cityStatus").textContent = "Buscando…";
+    $("cityResults").innerHTML = "";
+    var url = "https://geocoding-api.open-meteo.com/v1/search?count=8&language=pt&format=json&name=" +
+      encodeURIComponent(query);
+    fetch(url, { cache: "no-store" })
+      .then(function (response) { return response.ok ? response.json() : Promise.reject(new Error("HTTP")); })
+      .then(function (data) {
+        if (token !== citySearchToken) return;
+        var results = (data && data.results) || [];
+        if (!results.length) {
+          $("cityStatus").textContent = "Cidade não encontrada. Tente outro nome.";
+          return;
+        }
+        $("cityStatus").textContent = "Toque para escolher:";
+        renderCityResults(results);
+      })
+      .catch(function () {
+        if (token !== citySearchToken) return;
+        $("cityStatus").textContent = "Não foi possível buscar agora.";
+      });
+  }
+
   var weatherToken = 0;
   function loadWeather() {
-    var place = CITIES.filter(function (item) { return item.name === city; })[0] || CITIES[0];
+    var place = cityPlace(city);
     $("weatherCityText").textContent = place.name;
     var token = ++weatherToken;
     var url = "https://api.open-meteo.com/v1/forecast?latitude=" + place.lat + "&longitude=" + place.lon +
@@ -907,7 +991,23 @@
     });
     $("weatherCity").addEventListener("click", function (event) {
       event.stopPropagation();
+      $("cityStatus").textContent = "Cidade atual: " + city;
       togglePanel($("citiesPanel"));
+      if ($("citiesPanel").classList.contains("open")) {
+        setTimeout(function () { $("cityQuery").focus(); }, 30);
+      }
+    });
+    $("citySearchBtn").addEventListener("click", function (event) {
+      event.stopPropagation();
+      searchCity();
+    });
+    $("cityQuery").addEventListener("click", function (event) { event.stopPropagation(); });
+    $("cityQuery").addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        event.stopPropagation();
+        searchCity();
+      }
     });
     $("btnTheme").addEventListener("click", function () {
       var order = ["photo", "dark", "light"];

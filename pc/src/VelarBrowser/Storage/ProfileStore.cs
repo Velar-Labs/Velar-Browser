@@ -75,9 +75,13 @@ public sealed class ProfileStore
         Save();
     }
 
-    public void ClearHistory()
+    public void ClearHistory(DateTime? since = null)
     {
-        lock (_gate) History.Clear();
+        lock (_gate)
+        {
+            if (since is { } cutoff) History.RemoveAll(h => h.VisitedAt >= cutoff);
+            else History.Clear();
+        }
         Save();
     }
 

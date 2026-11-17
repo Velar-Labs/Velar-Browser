@@ -329,6 +329,19 @@
                             </Border>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
+                                    <TextBlock Text="Barra de ferramentas" Style="{StaticResource RowTitle}"
+                                               Margin="0,0,0,10" />
+                                    <CheckBox x:Name="ShowHomeButtonBox" Content="Mostrar o botão Página inicial" />
+                                    <TextBlock Text="O botão ao lado da barra de endereço abre a nova aba."
+                                               Style="{StaticResource RowHint}" Margin="26,2,0,14" />
+                                    <CheckBox x:Name="AutofillSuggestionsBox"
+                                              Content="Mostrar sugestões de preenchimento automático" />
+                                    <TextBlock Text="Sugere endereços, e-mails e formulários já preenchidos antes nos sites."
+                                               Style="{StaticResource RowHint}" Margin="26,2,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
                                     <TextBlock Text="Página inicial" Style="{StaticResource RowTitle}" />
                                     <TextBlock Text="Plano de fundo da nova aba. Relógio, clima, atalhos e saudação são editáveis na própria página."
                                                Style="{StaticResource RowHint}" Margin="0,0,0,12" />
@@ -383,7 +396,27 @@
                                                Style="{StaticResource RowHint}" Margin="26,0,0,14" />
                                     <CheckBox x:Name="CompactTabsBox" Content="Usar abas compactas (somente ícones)" />
                                     <TextBlock Text="A barra lateral fica estreita e mostra só os ícones das abas."
-                                               Style="{StaticResource RowHint}" Margin="26,0,0,0" />
+                                               Style="{StaticResource RowHint}" Margin="26,0,0,14" />
+                                    <CheckBox x:Name="MiddleClickClosesTabsBox"
+                                              Content="Permitir clique com o botão do meio para fechar abas" />
+                                    <TextBlock Text="Clique com a rodinha do mouse sobre o nome da aba para fechá-la."
+                                               Style="{StaticResource RowHint}" Margin="26,2,0,14" />
+                                    <CheckBox x:Name="AlwaysHideTabCloseBox"
+                                              Content="Ocultar o botão de fechar da aba até passar o mouse" />
+                                    <TextBlock Text="A aba fica mais limpa; o botão aparece ao apontar o mouse."
+                                               Style="{StaticResource RowHint}" Margin="26,2,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Posição e rolagem" Style="{StaticResource RowTitle}"
+                                               Margin="0,0,0,10" />
+                                    <CheckBox x:Name="VerticalTabsRightBox" Content="Mostrar as abas laterais à direita" />
+                                    <TextBlock Text="Move a barra de abas para o lado direito da janela."
+                                               Style="{StaticResource RowHint}" Margin="26,2,0,14" />
+                                    <CheckBox x:Name="RailScrollbarsBox" Content="Mostrar barra de rolagem na lista de abas" />
+                                    <TextBlock Text="Útil quando você abre muitas abas."
+                                               Style="{StaticResource RowHint}" Margin="26,2,0,0" />
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource Card}">
@@ -600,12 +633,56 @@
                                                Margin="0,12,0,0" />
                                 </StackPanel>
                             </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Recursos do navegador" Style="{StaticResource RowTitle}"
+                                               Margin="0,0,0,10" />
+                                    <TextBlock Text="Permitir autenticação do Google" FontWeight="SemiBold" />
+                                    <TextBlock Text="O login Google acontece na janela do próprio site. O Velar não tem conta nem sincronização."
+                                               Style="{StaticResource RowHint}" Margin="0,2,0,12" />
+                                    <TextBlock Text="Media Router (transmitir para TV)" FontWeight="SemiBold" />
+                                    <TextBlock Text="Não disponível: o WebView2 não expõe o Chromecast."
+                                               Style="{StaticResource RowHint}" Margin="0,2,0,12" />
+                                    <TextBlock Text="Widevine (conteúdo protegido)" FontWeight="SemiBold" />
+                                    <TextBlock Text="Netflix, Spotify e similares dependem do suporte de DRM do runtime WebView2 instalado."
+                                               Style="{StaticResource RowHint}" Margin="0,2,0,12" />
+                                    <TextBlock Text="Manifesto V2" FontWeight="SemiBold" />
+                                    <TextBlock Text="Extensões antigas MV2 podem não carregar. Prefira as versões MV3 atualizadas."
+                                               Style="{StaticResource RowHint}" Margin="0,2,0,10" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="Gerenciar extensões" Style="{StaticResource LinkButton}"
+                                                Foreground="{DynamicResource Accent}" FontSize="12"
+                                                Click="ManageExtensions_Click" />
+                                        <TextBlock Text="·" Margin="8,0"
+                                                   Foreground="{DynamicResource TextSecondary}" />
+                                        <Button Content="Atalhos do teclado" Style="{StaticResource LinkButton}"
+                                                FontSize="12" Click="ExtensionShortcuts_Click" />
+                                        <TextBlock Text="·" Margin="8,0"
+                                                   Foreground="{DynamicResource TextSecondary}" />
+                                        <Button Content="Mais extensões" Style="{StaticResource LinkButton}"
+                                                FontSize="12" Click="MoreExtensions_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
 
                         <StackPanel x:Name="PageData" Visibility="Collapsed">
                             <TextBlock Text="Dados" Style="{StaticResource PageTitle}" />
                             <TextBlock Style="{StaticResource PageHint}"
                                        Text="Nada sai deste computador. Use os botões abaixo para apagar o que quiser." />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Excluir dados de navegação" Style="{StaticResource RowTitle}"
+                                               Margin="0,0,0,4" />
+                                    <TextBlock Text="Escolha o período e o que excluir: histórico, cookies, cache, senhas e permissões."
+                                               Style="{StaticResource RowHint}" Margin="0,0,0,10" />
+                                    <Button x:Name="ClearDataButton" Content="Excluir dados de navegação…"
+                                            Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left"
+                                            Click="ClearData_Click" />
+                                    <TextBlock Text="Favoritos e extensões instaladas são mantidos."
+                                               Style="{StaticResource RowHint}" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </Border>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock x:Name="DataHistoryCount" Style="{StaticResource RowTitle}" Margin="0,0,0,8" />
