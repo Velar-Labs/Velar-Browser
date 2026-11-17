@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nova aba</title>
+<style>
+  :root {
+    --bg: #f6f8f9;
+    --card: #ffffff;
+    --text: #16211f;
+    --muted: #54635f;
+    --accent: #0e9f7c;
+    --accent-soft: #d8f3ea;
+    --border: #dce3e6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151a19;
+      --card: #1e2625;
+      --text: #eef4f2;
+      --muted: #b2c0bc;
+      --accent: #2dd4a7;
+      --accent-soft: #1d3b33;
+      --border: #303b38;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(1200px 600px at 50% -10%, var(--accent-soft), transparent 60%), var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    padding: 32px 20px;
+  }
+  main { width: min(640px, 100%); text-align: center; }
+  .logo {
+    width: 64px; height: 64px; margin: 0 auto 14px;
+    border-radius: 18px; background: var(--accent);
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 30px; font-weight: 700;
+    box-shadow: 0 10px 30px rgba(14, 159, 124, .28);
+  }
+  h1 { margin: 0 0 4px; font-size: 26px; font-weight: 650; letter-spacing: -.4px; }
+  p.tag { margin: 0 0 26px; color: var(--muted); font-size: 13px; }
+  form {
+    display: flex; gap: 8px; background: var(--card);
+    border: 1px solid var(--border); border-radius: 12px;
+    padding: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .06);
+  }
+  input[type=search] {
+    flex: 1; border: 0; outline: 0; background: transparent;
+    color: var(--text); font-size: 15px; padding: 10px 12px;
+  }
+  input[type=search]::placeholder { color: var(--muted); }
+  button {
+    border: 0; border-radius: 9px; background: var(--accent);
+    color: #fff; font-size: 14px; font-weight: 600;
+    padding: 0 20px; cursor: pointer;
+  }
+  button:active { transform: translateY(1px); }
+  .shortcuts {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+    gap: 10px; margin-top: 30px;
+  }
+  .shortcut {
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    padding: 16px 10px; border-radius: 12px; text-decoration: none;
+    color: var(--text); background: var(--card); border: 1px solid var(--border);
+    transition: transform .12s ease, border-color .12s ease;
+  }
+  .shortcut:hover { transform: translateY(-2px); border-color: var(--accent); }
+  .shortcut .dot {
+    width: 34px; height: 34px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--accent-soft); color: var(--accent);
+    font-weight: 700; font-size: 15px;
+  }
+  .shortcut span { font-size: 12px; color: var(--muted); }
+  footer {
+    margin-top: 34px; font-size: 12px; color: var(--muted);
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .shield {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo">V</div>
+  <h1>Velar Browser</h1>
+  <p class="tag">Leve, rápido e com escudo de privacidade.</p>
+
+  <form action="https://www.google.com/search" method="get" autocomplete="off">
+    <input type="search" name="q" id="q" placeholder="Pesquisar na web" autofocus>
+    <button type="submit">Buscar</button>
+  </form>
+
+  <div class="shortcuts">
+    <a class="shortcut" href="https://www.google.com"><div class="dot">G</div><span>Google</span></a>
+    <a class="shortcut" href="https://www.youtube.com"><div class="dot">Y</div><span>YouTube</span></a>
+    <a class="shortcut" href="https://pt.wikipedia.org"><div class="dot">W</div><span>Wikipedia</span></a>
+    <a class="shortcut" href="https://github.com"><div class="dot">H</div><span>GitHub</span></a>
+    <a class="shortcut" href="https://duckduckgo.com"><div class="dot">D</div><span>DuckDuckGo</span></a>
+    <a class="shortcut" href="https://www.reddit.com"><div class="dot">R</div><span>Reddit</span></a>
+  </div>
+
+  <footer><span class="shield"></span> Escudo de privacidade ativo · sem telemetria</footer>
+</main>
+<script>
+  document.querySelector('form').addEventListener('submit', function (event) {
+    var value = document.getElementById('q').value.trim();
+    if (!value) event.preventDefault();
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="WindowBg" Color="#F6F8F9" />
+    <SolidColorBrush x:Key="ChromeBg" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="ToolbarBg" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="PanelBg" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="InputBg" Color="#F1F4F5" />
+    <SolidColorBrush x:Key="Border" Color="#DCE3E6" />
+    <SolidColorBrush x:Key="TextPrimary" Color="#16211F" />
+    <SolidColorBrush x:Key="TextSecondary" Color="#54635F" />
+    <SolidColorBrush x:Key="TextMuted" Color="#7C8B87" />
+    <SolidColorBrush x:Key="Accent" Color="#0E9F7C" />
+    <SolidColorBrush x:Key="AccentSoft" Color="#D8F3EA" />
+    <SolidColorBrush x:Key="AccentText" Color="#075E49" />
+    <SolidColorBrush x:Key="ControlHover" Color="#E7ECEE" />
+    <SolidColorBrush x:Key="ControlPressed" Color="#D8E0E2" />
+    <SolidColorBrush x:Key="TabActiveBg" Color="#EDF2F3" />
+    <SolidColorBrush x:Key="TabHoverBg" Color="#E9EEF0" />
+    <SolidColorBrush x:Key="Danger" Color="#D64545" />
+    <SolidColorBrush x:Key="ShieldOn" Color="#0E9F7C" />
+    <SolidColorBrush x:Key="ShieldOff" Color="#A7B2AF" />
+</ResourceDictionary>

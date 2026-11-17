@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/VelarBrowser/VelarBrowser.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/VelarBrowser.Tests/VelarBrowser.Tests.csproj" />
+  </Folder>
+</Solution>

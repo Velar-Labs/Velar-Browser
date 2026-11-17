@@ -1,0 +1,44 @@
+using System.Text.Json.Serialization;
+
+namespace VelarBrowser.Models;
+
+public enum ThemeMode
+{
+    System,
+    Light,
+    Dark
+}
+
+public sealed class AppSettings
+{
+    public ThemeMode Theme { get; set; } = ThemeMode.System;
+    public string SearchEngine { get; set; } = "Google";
+    public bool ShieldEnabled { get; set; } = true;
+    public bool HttpsOnly { get; set; } = true;
+    public int HibernateMinutes { get; set; } = 15;
+    public long TotalBlocked { get; set; }
+
+    [JsonIgnore]
+    public string SearchTemplate => SearchEngine switch
+    {
+        "DuckDuckGo" => "https://duckduckgo.com/?q={0}",
+        "Bing" => "https://www.bing.com/search?q={0}",
+        _ => "https://www.google.com/search?q={0}"
+    };
+}
+
+public sealed class HistoryEntry
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Url { get; set; } = "";
+    public string Title { get; set; } = "";
+    public DateTime VisitedAt { get; set; } = DateTime.Now;
+}
+
+public sealed class Bookmark
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Url { get; set; } = "";
+    public string Title { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}

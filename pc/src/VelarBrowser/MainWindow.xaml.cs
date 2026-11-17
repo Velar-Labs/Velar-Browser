@@ -1,0 +1,788 @@
+﻿using System.ComponentModel;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+using VelarBrowser.Blocking;
+using VelarBrowser.Core;
+using VelarBrowser.Models;
+using VelarBrowser.Services;
+using VelarBrowser.Storage;
+using VelarBrowser.Views;
+
+namespace VelarBrowser;
+
+public partial class MainWindow : Window
+{
+    private const string NewTabUrl = "https://velar.local/newtab.html";
+
+    private readonly ProfileStore _profile;
+    private readonly RuleStore _rules;
+    private readonly ThemeService _theme;
+    private readonly TabManager _tabs = new();
+    private readonly DownloadManager _downloads = new();
+    private readonly ShieldService _shields;
+    private readonly CosmeticInjector _cosmetics;
+    private readonly DispatcherTimer _memoryTimer;
+    private readonly DispatcherTimer _hibernateTimer;
+    private string _historyFilter = "";
+    private string _bookmarkFilter = "";
+    private CoreWebView2Environment? _publicEnv;
+    private PrivateEnvironment? _privateEnv;
+    private bool _closing;
+    private int _blockedUpdatePending;
+
+    private enum PanelKind
+    {
+        History,
+        Bookmarks,
+        Downloads
+    }
+
+    public MainWindow(ProfileStore profile, RuleStore rules, ThemeService theme)
+    {
+        InitializeComponent();
+        _profile = profile;
+        _rules = rules;
+        _theme = theme;
+        _shields = new ShieldService(rules, profile, OnBlocked);
+        _cosmetics = new CosmeticInjector(rules);
+
+        TabStrip.ItemsSource = _tabs.Tabs;
+        _tabs.ActiveChanged += (_, tab) => OnActiveChanged(tab);
+        _tabs.TabsChanged += (_, _) => OnTabsChanged();
+        _downloads.Changed += (_, _) => { if (DownloadsPanel.Visibility == Visibility.Visible) DownloadsList.Items.Refresh(); };
+
+        HistoryList.ItemsSource = _profile.History;
+        BookmarksList.ItemsSource = _profile.Bookmarks;
+        DownloadsList.ItemsSource = _downloads.Items;
+        if (CollectionViewSource.GetDefaultView(_profile.History) is { } historyView)
+        {
+            historyView.Filter = o => Matches(o as HistoryEntry, _historyFilter, h => h.Title, h => h.Url);
+        }
+        if (CollectionViewSource.GetDefaultView(_profile.Bookmarks) is { } bookmarkView)
+        {
+            bookmarkView.Filter = o => Matches(o as Bookmark, _bookmarkFilter, b => b.Title, b => b.Url);
+        }
+
+        _memoryTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _memoryTimer.Tick += (_, _) => UpdateStats();
+        _hibernateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
+        _hibernateTimer.Tick += (_, _) => HibernateIdleTabs();
+
+        Loaded += MainWindow_Loaded;
+        _memoryTimer.Start();
+        _hibernateTimer.Start();
+        UpdateStats();
+        FilterText.Text = _rules.IsLoaded ? $"Filtros: {FormatVersion(_rules.Version)}" : "Filtros: indisponíveis";
+        if (!_rules.IsLoaded)
+        {
+            StatusText.Text = "Aviso: " + (_rules.LoadError ?? "pacote de filtros ausente.");
+        }
+    }
+
+    private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        await NewTabAsync(NewTabUrl, false);
+        FocusAddress(selectAll: false);
+    }
+
+    private async Task<BrowserTab> NewTabAsync(string url, bool isPrivate)
+    {
+        var tab = _tabs.Create(url, isPrivate);
+        tab.Title = isPrivate ? "Nova aba privada" : tab.HostKey;
+        await EnsureWebViewAsync(tab);
+        return tab;
+    }
+
+    private async Task EnsureWebViewAsync(BrowserTab tab)
+    {
+        if (tab.WebView != null) return;
+        var view = new WebView2 { Visibility = Visibility.Collapsed };
+        tab.WebView = view;
+        WebHost.Children.Add(view);
+        try
+        {
+            var environment = await GetEnvironmentAsync(tab.IsPrivate);
+            await view.EnsureCoreWebView2Async(environment);
+            if (!_tabs.Tabs.Contains(tab) || !ReferenceEquals(tab.WebView, view))
+            {
+                WebHost.Children.Remove(view);
+                view.Dispose();
+                return;
+            }
+            var core = view.CoreWebView2;
+            core.SetVirtualHostNameToFolderMapping(
+                "velar.local", AppPaths.Assets, CoreWebView2HostResourceAccessKind.Allow);
+            WireCore(tab, view, core);
+            tab.IsHibernated = false;
+            var target = string.IsNullOrWhiteSpace(tab.Url) ? NewTabUrl : tab.Url;
+            view.Source = new Uri(target);
+            UpdateWebVisibility();
+        }
+        catch (Exception ex)
+        {
+            tab.WebView = null;
+            WebHost.Children.Remove(view);
+            try { view.Dispose(); } catch { }
+            StatusText.Text = "Falha ao iniciar o WebView2: " + ex.Message;
+        }
+    }
+
+    private async Task<CoreWebView2Environment> GetEnvironmentAsync(bool isPrivate)
+    {
+        if (!isPrivate)
+        {
+            return _publicEnv ??= await CoreWebView2Environment.CreateAsync(null, AppPaths.WebView2);
+        }
+        _privateEnv ??= await PrivateEnvironment.CreateAsync();
+        return _privateEnv.Environment;
+    }
+
+    private void WireCore(BrowserTab tab, WebView2 view, CoreWebView2 core)
+    {
+        core.Settings.AreDevToolsEnabled = false;
+        core.Settings.AreDefaultContextMenusEnabled = true;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = true;
+        _shields.Attach(tab, core);
+        _cosmetics.Attach(tab, core);
+        _downloads.Attach(core);
+
+        core.NavigationStarting += (_, args) =>
+        {
+            tab.IsLoading = true;
+            tab.Url = args.Uri;
+            if (tab.IsActive) LoadingBar.Visibility = Visibility.Visible;
+            if (!IsInternal(args.Uri))
+            {
+                _ = _cosmetics.ApplyForHostAsync(tab, core, UrlResolver.HostKey(args.Uri));
+            }
+            if (tab.IsActive) UpdateAddress();
+        };
+        core.NavigationCompleted += (_, args) =>
+        {
+            tab.IsLoading = false;
+            if (ReferenceEquals(_tabs.Active, tab)) LoadingBar.Visibility = Visibility.Collapsed;
+            if (args.IsSuccess)
+            {
+                if (!string.IsNullOrWhiteSpace(core.Source))
+                {
+                    tab.Url = core.Source;
+                    tab.Title = string.IsNullOrWhiteSpace(core.DocumentTitle)
+                        ? UrlResolver.HostKey(core.Source)
+                        : core.DocumentTitle;
+                }
+                if (!tab.IsPrivate && !IsInternal(tab.Url))
+                {
+                    _profile.AddHistory(tab.Url!, tab.Title);
+                    HistoryList.Items.Refresh();
+                }
+            }
+            else
+            {
+                var failed = tab.Url ?? "";
+                if (!IsInternal(failed))
+                {
+                    var errorUrl = $"https://velar.local/error.html?url={Uri.EscapeDataString(failed)}&code={args.WebErrorStatus}";
+                    try { core.Navigate(errorUrl); } catch { }
+                }
+            }
+            if (ReferenceEquals(_tabs.Active, tab))
+            {
+                UpdateAddress();
+                UpdateNavigationButtons();
+                UpdateBookmarkButton();
+            }
+        };
+        core.SourceChanged += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(core.Source)) tab.Url = core.Source;
+            if (ReferenceEquals(_tabs.Active, tab))
+            {
+                UpdateAddress();
+                UpdateNavigationButtons();
+            }
+        };
+        core.DocumentTitleChanged += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(core.DocumentTitle)) tab.Title = core.DocumentTitle;
+        };
+        core.NewWindowRequested += (_, args) =>
+        {
+            args.Handled = true;
+            if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            {
+                _ = NewTabAsync(uri.AbsoluteUri, tab.IsPrivate);
+            }
+        };
+        core.PermissionRequested += (_, args) =>
+        {
+            if (args.PermissionKind is CoreWebView2PermissionKind.Geolocation
+                or CoreWebView2PermissionKind.Notifications)
+            {
+                args.State = CoreWebView2PermissionState.Deny;
+                args.Handled = true;
+            }
+        };
+    }
+
+    private void OnTabsChanged()
+    {
+        var alive = _tabs.Tabs
+            .Select(t => (object?)t.WebView)
+            .Where(w => w != null)
+            .ToHashSet();
+        for (var i = WebHost.Children.Count - 1; i >= 0; i--)
+        {
+            if (WebHost.Children[i] is WebView2 web && !alive.Contains(web))
+            {
+                WebHost.Children.RemoveAt(i);
+            }
+        }
+        UpdateWebVisibility();
+    }
+
+    private void OnActiveChanged(BrowserTab? tab)
+    {
+        UpdateWebVisibility();
+        UpdateAddress();
+        UpdateShieldUi();
+        UpdateBookmarkButton();
+        UpdateNavigationButtons();
+        if (tab == null) return;
+        tab.LastAccess = DateTime.UtcNow;
+        LoadingBar.Visibility = tab.IsLoading ? Visibility.Visible : Visibility.Collapsed;
+        if (tab.WebView == null)
+        {
+            _ = EnsureWebViewAsync(tab);
+        }
+        else
+        {
+            tab.WebView.Focus();
+        }
+    }
+
+    private void UpdateWebVisibility()
+    {
+        foreach (var tab in _tabs.Tabs)
+        {
+            if (tab.WebView == null) continue;
+            tab.WebView.Visibility = ReferenceEquals(tab, _tabs.Active) ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private void CloseTab(BrowserTab tab)
+    {
+        var view = tab.WebView;
+        tab.WebView = null;
+        if (view != null)
+        {
+            WebHost.Children.Remove(view);
+            try { view.Dispose(); } catch { }
+        }
+        _cosmetics.Forget(tab);
+        _tabs.Close(tab);
+        if (_tabs.Tabs.Count == 0 && !_closing)
+        {
+            _ = NewTabAsync(NewTabUrl, false);
+        }
+    }
+
+    private void HibernateIdleTabs()
+    {
+        foreach (var tab in TabHibernator.FindIdle(_tabs.Tabs, _tabs.Active,
+                     _profile.Settings.HibernateMinutes, DateTime.UtcNow))
+        {
+            var view = tab.WebView;
+            tab.WebView = null;
+            if (view != null)
+            {
+                WebHost.Children.Remove(view);
+                try { view.Dispose(); } catch { }
+            }
+            tab.IsHibernated = true;
+            if (string.IsNullOrWhiteSpace(tab.Title)) tab.Title = UrlResolver.HostKey(tab.Url);
+        }
+    }
+
+    private void OnBlocked(BrowserTab tab)
+    {
+        if (Interlocked.Exchange(ref _blockedUpdatePending, 1) == 1) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            Interlocked.Exchange(ref _blockedUpdatePending, 0);
+            UpdateStats();
+            if (ReferenceEquals(_tabs.Active, tab))
+            {
+                ShieldCountText.Text = tab.BlockedCount.ToString();
+            }
+        }, DispatcherPriority.Background);
+    }
+
+    private void UpdateStats()
+    {
+        BlockedText.Text = $"Bloqueados: {_profile.Settings.TotalBlocked}";
+        RamText.Text = $"RAM: {Process.GetCurrentProcess().WorkingSet64 / (1024 * 1024)} MB";
+        if (_tabs.Active is { } tab) ShieldCountText.Text = tab.BlockedCount.ToString();
+    }
+
+    private void UpdateShieldUi()
+    {
+        var tab = _tabs.Active;
+        var host = tab?.HostKey ?? "";
+        var enabled = _profile.IsShieldEnabled(host);
+        ShieldGlyph.Foreground = (Brush)FindResource(enabled ? "ShieldOn" : "ShieldOff");
+        ShieldButton.ToolTip = enabled
+            ? $"Escudo ativo para {host}. Clique para desativar."
+            : $"Escudo desativado para {host}. Clique para ativar.";
+        ShieldButton.Opacity = enabled ? 1 : 0.6;
+    }
+
+    private void UpdateAddress()
+    {
+        var tab = _tabs.Active;
+        if (AddressInput.IsKeyboardFocused) return;
+        AddressInput.Text = DisplayAddress(tab?.Url);
+        SecurityGlyph.Text = (tab?.Url ?? "").StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            ? "\uE72E"
+            : "\uE946";
+    }
+
+    private static string DisplayAddress(string? url)
+    {
+        if (string.IsNullOrEmpty(url)) return "";
+        if (url.Contains("velar.local/newtab.html", StringComparison.OrdinalIgnoreCase)) return "";
+        if (url.Contains("velar.local/error.html", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var query = new Uri(url).Query.TrimStart('?');
+                foreach (var part in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var pair = part.Split('=', 2);
+                    if (pair.Length == 2 && pair[0] == "url") return Uri.UnescapeDataString(pair[1]);
+                }
+            }
+            catch
+            {
+                // Show the raw address when the query cannot be parsed.
+            }
+        }
+        return url;
+    }
+
+    private void UpdateNavigationButtons()
+    {
+        var core = _tabs.Active?.WebView?.CoreWebView2;
+        BackButton.IsEnabled = core?.CanGoBack == true;
+        ForwardButton.IsEnabled = core?.CanGoForward == true;
+    }
+
+    private void UpdateBookmarkButton()
+    {
+        var url = _tabs.Active?.Url;
+        var saved = !string.IsNullOrEmpty(url) && _profile.IsBookmarked(url);
+        BookmarkButton.Content = saved ? "★" : "☆";
+        BookmarkButton.Foreground = saved ? (Brush)FindResource("Accent") : (Brush)FindResource("TextPrimary");
+    }
+
+    private void NavigateAddress(string input)
+    {
+        input = UrlResolver.NormalizeUserInput(input);
+        if (input.Length == 0) return;
+        Uri uri;
+        try { uri = UrlResolver.Resolve(input, _profile.Settings.SearchTemplate); }
+        catch { return; }
+        if (_profile.Settings.HttpsOnly) uri = UrlResolver.UpgradeToHttps(uri);
+        var tab = _tabs.Active;
+        if (tab == null)
+        {
+            _ = NewTabAsync(uri.AbsoluteUri, false);
+            return;
+        }
+        if (tab.WebView?.CoreWebView2 is { } core)
+        {
+            core.Navigate(uri.AbsoluteUri);
+        }
+        else
+        {
+            tab.Url = uri.AbsoluteUri;
+            _ = EnsureWebViewAsync(tab);
+        }
+        AddressInput.Text = uri.AbsoluteUri;
+        Keyboard.ClearFocus();
+        StatusText.Text = uri.AbsoluteUri;
+    }
+
+    private void FocusAddress(bool selectAll)
+    {
+        AddressInput.Focus();
+        Keyboard.Focus(AddressInput);
+        if (selectAll) AddressInput.SelectAll();
+        else AddressInput.CaretIndex = AddressInput.Text.Length;
+    }
+
+    private void ReloadActive()
+    {
+        var core = _tabs.Active?.WebView?.CoreWebView2;
+        if (core == null) return;
+        try { core.Reload(); } catch { }
+    }
+
+    private void ToggleBookmark()
+    {
+        var tab = _tabs.Active;
+        if (tab?.Url is null || IsInternal(tab.Url)) return;
+        if (_profile.IsBookmarked(tab.Url))
+        {
+            var existing = _profile.Bookmarks.FirstOrDefault(b =>
+                string.Equals(b.Url, tab.Url, StringComparison.OrdinalIgnoreCase));
+            if (existing != null) _profile.RemoveBookmark(existing.Id);
+            StatusText.Text = "Favorito removido.";
+        }
+        else
+        {
+            _profile.AddBookmark(tab.Url, tab.Title);
+            StatusText.Text = "Página adicionada aos favoritos.";
+        }
+        BookmarksList.Items.Refresh();
+        UpdateBookmarkButton();
+    }
+
+    private bool TryShortcut(Key key)
+    {
+        var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        if (!ctrl) return false;
+        switch (key)
+        {
+            case Key.T:
+                _ = NewTabAsync(NewTabUrl, false);
+                FocusAddress(selectAll: true);
+                return true;
+            case Key.W:
+                if (_tabs.Active is { } active) CloseTab(active);
+                return true;
+            case Key.L:
+                FocusAddress(selectAll: true);
+                return true;
+            case Key.R:
+                ReloadActive();
+                return true;
+            case Key.D:
+                ToggleBookmark();
+                return true;
+            case Key.Tab:
+                CycleTab((Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void CycleTab(int direction)
+    {
+        if (_tabs.Tabs.Count < 2) return;
+        var index = _tabs.Active == null ? 0 : _tabs.Tabs.IndexOf(_tabs.Active);
+        var next = (index + direction + _tabs.Tabs.Count) % _tabs.Tabs.Count;
+        _tabs.Select(_tabs.Tabs[next]);
+    }
+
+    private void ShowPanel(PanelKind kind)
+    {
+        PanelHost.Visibility = Visibility.Visible;
+        HistoryPanel.Visibility = kind == PanelKind.History ? Visibility.Visible : Visibility.Collapsed;
+        BookmarksPanel.Visibility = kind == PanelKind.Bookmarks ? Visibility.Visible : Visibility.Collapsed;
+        DownloadsPanel.Visibility = kind == PanelKind.Downloads ? Visibility.Visible : Visibility.Collapsed;
+        if (kind == PanelKind.History) HistoryList.Items.Refresh();
+        if (kind == PanelKind.Bookmarks) BookmarksList.Items.Refresh();
+    }
+
+    private static bool Matches<T>(T? item, string filter, Func<T, string> title, Func<T, string> url) where T : class
+    {
+        if (item == null) return false;
+        if (string.IsNullOrWhiteSpace(filter)) return true;
+        return title(item).Contains(filter, StringComparison.OrdinalIgnoreCase)
+               || url(item).Contains(filter, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? source) where T : DependencyObject
+    {
+        while (source != null)
+        {
+            if (source is T match) return match;
+            source = ParentOf(source);
+        }
+        return null;
+    }
+
+    private static DependencyObject? ParentOf(DependencyObject source)
+    {
+        try
+        {
+            if (source is Visual or System.Windows.Media.Media3D.Visual3D) return VisualTreeHelper.GetParent(source);
+            if (source is FrameworkContentElement content) return content.Parent;
+            return LogicalTreeHelper.GetParent(source);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool IsInternal(string? url) =>
+        url != null && url.StartsWith("https://velar.local/", StringComparison.OrdinalIgnoreCase);
+
+    private static string FormatVersion(string version) =>
+        DateTimeOffset.TryParse(version, out var parsed)
+            ? parsed.LocalDateTime.ToString("dd/MM/yyyy")
+            : version;
+
+    // ---------------------------------------------------------------- events
+
+    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var source = e.OriginalSource as DependencyObject;
+        if (FindAncestor<Button>(source) != null || FindAncestor<ItemsControl>(source) != null) return;
+        if (e.ClickCount == 2)
+        {
+            ToggleMaximize();
+            return;
+        }
+        if (e.ButtonState != MouseButtonState.Pressed) return;
+        try { DragMove(); } catch { }
+    }
+
+    private void TabRoot_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var source = e.OriginalSource as DependencyObject;
+        if (FindAncestor<Button>(source) != null) return;
+        if (sender is FrameworkElement { DataContext: BrowserTab tab })
+        {
+            Keyboard.ClearFocus();
+            _tabs.Select(tab);
+            e.Handled = true;
+        }
+    }
+
+    private void TabClose_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: BrowserTab tab }) CloseTab(tab);
+    }
+
+    private void NewTab_Click(object sender, RoutedEventArgs e)
+    {
+        _ = NewTabAsync(NewTabUrl, false);
+        FocusAddress(selectAll: true);
+    }
+
+    private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void Maximize_Click(object sender, RoutedEventArgs e) => ToggleMaximize();
+
+    private void CloseWindow_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void ToggleMaximize()
+    {
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    }
+
+    private void Window_StateChanged(object? sender, EventArgs e)
+    {
+        RootBorder.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
+        MaximizeButton.Content = WindowState == WindowState.Maximized ? "\uE923" : "\uE922";
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (TryShortcut(e.Key)) e.Handled = true;
+        else if (e.Key == Key.F5)
+        {
+            ReloadActive();
+            e.Handled = true;
+        }
+    }
+
+    private void Back_Click(object sender, RoutedEventArgs e)
+    {
+        var core = _tabs.Active?.WebView?.CoreWebView2;
+        if (core?.CanGoBack == true) core.GoBack();
+    }
+
+    private void Forward_Click(object sender, RoutedEventArgs e)
+    {
+        var core = _tabs.Active?.WebView?.CoreWebView2;
+        if (core?.CanGoForward == true) core.GoForward();
+    }
+
+    private void Reload_Click(object sender, RoutedEventArgs e) => ReloadActive();
+
+    private void Home_Click(object sender, RoutedEventArgs e) => NavigateAddress(NewTabUrl);
+
+    private void AddressInput_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            NavigateAddress(AddressInput.Text);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            AddressInput.Text = DisplayAddress(_tabs.Active?.Url);
+            Keyboard.ClearFocus();
+            e.Handled = true;
+        }
+    }
+
+    private void AddressInput_GotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        Dispatcher.InvokeAsync(() => AddressInput.SelectAll(), DispatcherPriority.Background);
+    }
+
+    private void Bookmark_Click(object sender, RoutedEventArgs e) => ToggleBookmark();
+
+    private void ShieldButton_Click(object sender, RoutedEventArgs e)
+    {
+        var tab = _tabs.Active;
+        var host = tab?.HostKey;
+        if (string.IsNullOrEmpty(host) || IsInternal(tab?.Url))
+        {
+            StatusText.Text = "Abra um site para ajustar o escudo.";
+            return;
+        }
+        var enabled = _profile.IsShieldEnabled(host);
+        _profile.SetShield(host, !enabled);
+        UpdateShieldUi();
+        StatusText.Text = enabled
+            ? $"Escudo desativado para {host}."
+            : $"Escudo ativado para {host}.";
+        if (enabled) tab!.BlockedCount = 0;
+        ReloadActive();
+    }
+
+    private void Menu_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { ContextMenu: { } menu } button)
+        {
+            menu.PlacementTarget = button;
+            menu.Placement = PlacementMode.Bottom;
+            menu.IsOpen = true;
+        }
+    }
+
+    private void MenuNewTab_Click(object sender, RoutedEventArgs e)
+    {
+        _ = NewTabAsync(NewTabUrl, false);
+        FocusAddress(selectAll: true);
+    }
+
+    private void MenuNewPrivateTab_Click(object sender, RoutedEventArgs e) => _ = NewTabAsync(NewTabUrl, true);
+
+    private void MenuHistory_Click(object sender, RoutedEventArgs e) => ShowPanel(PanelKind.History);
+
+    private void MenuBookmarks_Click(object sender, RoutedEventArgs e) => ShowPanel(PanelKind.Bookmarks);
+
+    private void MenuDownloads_Click(object sender, RoutedEventArgs e) => ShowPanel(PanelKind.Downloads);
+
+    private void MenuSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SettingsWindow(_profile) { Owner = this };
+        if (dialog.ShowDialog() == true)
+        {
+            _theme.Apply(_profile.Settings.Theme);
+            StatusText.Text = "Configurações salvas.";
+            UpdateStats();
+        }
+    }
+
+    private void MenuAbout_Click(object sender, RoutedEventArgs e)
+    {
+        MessageBox.Show(this,
+            "Velar Browser 1.0\n\nNavegador leve com WebView2, escudo de privacidade e economia de RAM.\n" +
+            "Filtros: EasyList + EasyPrivacy (GPL-3.0).\n\nSem telemetria. Sem conta. Seus dados ficam no seu computador.",
+            "Sobre o Velar", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void ClosePanel_Click(object sender, RoutedEventArgs e) => PanelHost.Visibility = Visibility.Collapsed;
+
+    private void HistoryFilterBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        _historyFilter = HistoryFilterBox.Text.Trim();
+        HistoryList.Items.Refresh();
+    }
+
+    private void BookmarkFilterBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        _bookmarkFilter = BookmarkFilterBox.Text.Trim();
+        BookmarksList.Items.Refresh();
+    }
+
+    private void HistoryList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (HistoryList.SelectedItem is HistoryEntry entry) NavigateAddress(entry.Url);
+    }
+
+    private void BookmarksList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (BookmarksList.SelectedItem is Bookmark bookmark) NavigateAddress(bookmark.Url);
+    }
+
+    private void HistoryRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: HistoryEntry entry })
+        {
+            _profile.RemoveHistory(entry.Id);
+            HistoryList.Items.Refresh();
+        }
+    }
+
+    private void BookmarkRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: Bookmark bookmark })
+        {
+            _profile.RemoveBookmark(bookmark.Id);
+            BookmarksList.Items.Refresh();
+            UpdateBookmarkButton();
+        }
+    }
+
+    private void ClearHistory_Click(object sender, RoutedEventArgs e)
+    {
+        if (_profile.History.Count == 0) return;
+        var answer = MessageBox.Show(this, "Apagar todo o histórico?", "Velar Browser",
+            MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+        _profile.ClearHistory();
+        HistoryList.Items.Refresh();
+    }
+
+    private void DownloadCancel_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: DownloadItem item }) item.Cancel();
+    }
+
+    private void Window_Closing(object? sender, CancelEventArgs e)
+    {
+        _closing = true;
+        _memoryTimer.Stop();
+        _hibernateTimer.Stop();
+        _theme.Dispose();
+        foreach (var tab in _tabs.Tabs)
+        {
+            var view = tab.WebView;
+            tab.WebView = null;
+            if (view == null) continue;
+            WebHost.Children.Remove(view);
+            try { view.Dispose(); } catch { }
+        }
+        try { _profile.Save(); } catch { }
+        _privateEnv?.Dispose();
+    }
+}

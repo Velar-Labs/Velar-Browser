@@ -1,0 +1,117 @@
+using System.IO;
+using VelarBrowser.Models;
+
+namespace VelarBrowser.Storage;
+
+public sealed class ProfileStore
+{
+    private const int HistoryCap = 5000;
+    private readonly string _root;
+    private readonly object _gate = new();
+
+    public AppSettings Settings { get; private set; } = new();
+    public List<HistoryEntry> History { get; } = new();
+    public List<Bookmark> Bookmarks { get; } = new();
+    public Dictionary<string, bool> SiteSettings { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    private ProfileStore(string root) => _root = root;
+
+    public static ProfileStore Create(string? root = null)
+    {
+        var store = new ProfileStore(root ?? AppPaths.Root);
+        store.Load();
+        return store;
+    }
+
+    private void Load()
+    {
+        Settings = JsonStore.Load(Path.Combine(_root, "settings.json"), () => new AppSettings());
+        var history = JsonStore.Load(Path.Combine(_root, "history.json"), () => new List<HistoryEntry>());
+        History.AddRange(history.OrderByDescending(h => h.VisitedAt).Take(HistoryCap));
+        Bookmarks.AddRange(JsonStore.Load(Path.Combine(_root, "bookmarks.json"), () => new List<Bookmark>()));
+        foreach (var pair in JsonStore.Load(Path.Combine(_root, "site_settings.json"),
+                     () => new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)))
+        {
+            SiteSettings[pair.Key] = pair.Value;
+        }
+    }
+
+    public void Save()
+    {
+        lock (_gate)
+        {
+            JsonStore.Save(Path.Combine(_root, "settings.json"), Settings);
+            JsonStore.Save(Path.Combine(_root, "history.json"), History);
+            JsonStore.Save(Path.Combine(_root, "bookmarks.json"), Bookmarks);
+            JsonStore.Save(Path.Combine(_root, "site_settings.json"), SiteSettings);
+        }
+    }
+
+    public void AddHistory(string url, string title)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return;
+        lock (_gate)
+        {
+            History.Insert(0, new HistoryEntry { Url = url, Title = title });
+            if (History.Count > HistoryCap) History.RemoveRange(HistoryCap, History.Count - HistoryCap);
+        }
+        Save();
+    }
+
+    public void ClearHistory()
+    {
+        lock (_gate) History.Clear();
+        Save();
+    }
+
+    public void RemoveHistory(Guid id)
+    {
+        lock (_gate) History.RemoveAll(h => h.Id == id);
+        Save();
+    }
+
+    public Bookmark AddBookmark(string url, string title)
+    {
+        lock (_gate)
+        {
+            var existing = Bookmarks.FirstOrDefault(b => string.Equals(b.Url, url, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
+            {
+                existing.Title = title;
+                Save();
+                return existing;
+            }
+            var bookmark = new Bookmark { Url = url, Title = title };
+            Bookmarks.Insert(0, bookmark);
+            Save();
+            return bookmark;
+        }
+    }
+
+    public void RemoveBookmark(Guid id)
+    {
+        lock (_gate) Bookmarks.RemoveAll(b => b.Id == id);
+        Save();
+    }
+
+    public bool IsBookmarked(string url) =>
+        Bookmarks.Any(b => string.Equals(b.Url, url, StringComparison.OrdinalIgnoreCase));
+
+    public bool IsShieldEnabled(string host)
+    {
+        if (string.IsNullOrEmpty(host)) return Settings.ShieldEnabled;
+        return SiteSettings.TryGetValue(host, out var enabled) ? enabled : Settings.ShieldEnabled;
+    }
+
+    public void SetShield(string host, bool enabled)
+    {
+        if (string.IsNullOrEmpty(host)) return;
+        SiteSettings[host] = enabled;
+        Save();
+    }
+
+    public void IncrementBlocked(string host)
+    {
+        Settings.TotalBlocked++;
+    }
+}

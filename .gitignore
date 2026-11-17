@@ -13,6 +13,8 @@ android/captures/
 # Filter pipeline artifacts
 filters/cache/
 filters/out/
+pc/src/VelarBrowser/Filters/
+android/app/src/main/assets/filters/
 
 # Build outputs
 dist/

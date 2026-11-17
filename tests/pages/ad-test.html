@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Velar Blocking Test</title>
+<style>
+  body { font-family: "Segoe UI", sans-serif; margin: 0; padding: 32px; background: #0f1715; color: #eef4f2; }
+  h1 { color: #2dd4a7; }
+  .box { background: #1e2625; border: 1px solid #303b38; border-radius: 12px; padding: 18px; margin: 12px 0; }
+  .generic-ad { background: #5a1f1f; padding: 10px; border-radius: 8px; }
+</style>
+</head>
+<body>
+<h1>Velar Browser — teste de bloqueio</h1>
+<div class="box">Esta página carrega recursos de anúncios e rastreadores que o escudo deve bloquear.</div>
+<div class="generic-ad" id="adbox">Anúncio genérico (deve sumir com o filtro cosmético)</div>
+<div class="ad-banner" id="adomain">Banner do domínio (deve sumir com o filtro cosmético)</div>
+
+<img src="https://ads.example.com/banner.png" alt="ad">
+<img src="https://tracker.example.net/pixel.png" alt="tracker">
+<img src="https://good.example.com/ok.png" alt="allowed">
+<script src="https://example.com/path/ad.js"></script>
+<script src="https://example.com/path/content.js"></script>
+
+<script>
+  window.addEventListener('DOMContentLoaded', function () {
+    var hidden = [];
+    if (getComputedStyle(document.getElementById('adbox')).display === 'none') hidden.push('generic-ad');
+    if (getComputedStyle(document.getElementById('adomain')).display === 'none') hidden.push('ad-banner');
+    document.body.setAttribute('data-hidden', hidden.join(','));
+  });
+</script>
+</body>
+</html>

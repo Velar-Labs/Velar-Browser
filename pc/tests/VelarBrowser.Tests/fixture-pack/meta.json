@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "generatedAt": "2026-11-16T13:41:51.941Z",
+  "sources": [
+    {
+      "name": "fixture",
+      "url": "local",
+      "sha256": "x",
+      "license": "GPL-3.0"
+    }
+  ],
+  "hosts": 2,
+  "patterns": 1,
+  "exceptions": 1,
+  "genericSelectors": 1,
+  "domainSelectors": 1
+}
