@@ -1,6 +1,8 @@
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Web.WebView2.Core;
@@ -26,7 +28,27 @@ public sealed record InstalledExtension(
 public sealed partial class ExtensionService
 {
     private static readonly HttpClient Http = CreateHttp();
+    private const string IgnoreMarker = ".velar-ignored";
+
+    // Components WebView2 ships itself; they are not user extensions and must not be removable.
+    private static readonly HashSet<string> InternalIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "mhjfbmdgcfjbbpaeojofohoefgiehjai", // Microsoft Edge PDF Viewer
+        "dgiklkfkllikcanfonkcabmbdfmgleag"  // Microsoft Clipboard Extension
+    };
+
+    private readonly SemaphoreSlim _gate = new(1, 1);
     private CoreWebView2Profile? _profile;
+    private Task? _restoreTask;
+
+    private sealed class ExtensionRecord
+    {
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Folder { get; set; } = "";
+        public bool Enabled { get; set; } = true;
+        public DateTime InstalledAt { get; set; } = DateTime.Now;
+    }
 
     public ExtensionService() : this(Path.Combine(AppPaths.Root, "Extensions"))
     {
@@ -37,17 +59,275 @@ public sealed partial class ExtensionService
     public string Root { get; }
     public bool IsReady => _profile != null;
 
+    // Raised after the registry is reconciled or an extension is installed, removed or toggled.
+    public event EventHandler? Changed;
+
+    private string RegistryPath => Path.Combine(Root, "installed.json");
+
     public void Attach(CoreWebView2 core)
     {
         _profile = core.Profile;
         Directory.CreateDirectory(Root);
+        _restoreTask ??= RestoreInstalledAsync();
+    }
+
+    // WebView2 keeps extension registrations in the profile, but an update or a moved folder can
+    // drop them. Re-adding from the stable local copy on every start makes them survive restarts.
+    private async Task RestoreInstalledAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            if (_profile is null) return;
+            var extensions = await _profile.GetBrowserExtensionsAsync();
+            var installed = extensions.Select(e => e.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var registry = LoadRegistry();
+            var changed = ReconcileRegistry(registry);
+            var duplicates = DeduplicateFolders(registry, installed);
+            changed |= duplicates.Count > 0;
+            foreach (var duplicateId in duplicates)
+            {
+                var duplicate = extensions.FirstOrDefault(e =>
+                    string.Equals(e.Id, duplicateId, StringComparison.OrdinalIgnoreCase));
+                if (duplicate == null) continue;
+                try { await duplicate.RemoveAsync(); }
+                catch (Exception ex) when (ex is InvalidOperationException
+                                               or System.Runtime.InteropServices.COMException)
+                {
+                    // A leftover duplicate is harmless; the kept copy stays active.
+                }
+            }
+            foreach (var record in registry.ToList())
+            {
+                if (!Directory.Exists(record.Folder))
+                {
+                    registry.Remove(record);
+                    changed = true;
+                    continue;
+                }
+                if (string.IsNullOrWhiteSpace(record.Id) || installed.Contains(record.Id)) continue;
+                try
+                {
+                    var extension = await _profile.AddBrowserExtensionAsync(record.Folder);
+                    if (!string.Equals(extension.Id, record.Id, StringComparison.OrdinalIgnoreCase))
+                    {
+                        record.Id = extension.Id;
+                        changed = true;
+                    }
+                    if (!record.Enabled) await extension.EnableAsync(false);
+                    installed.Add(extension.Id);
+                    WriteMetaSidecar(extension.Id, record.Folder);
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException
+                                               or System.Runtime.InteropServices.COMException or IOException)
+                {
+                    // Keep the record so the next start tries again; the settings page shows the error.
+                }
+            }
+            if (changed) SaveRegistry(registry);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            // The profile is not available yet; a later Attach retries.
+        }
+        finally
+        {
+            _gate.Release();
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private async Task EnsureRestoredAsync()
+    {
+        if (_restoreTask != null) await _restoreTask;
+    }
+
+    // Older builds only had the unpacked folder, so rebuild the registry from the manifests and
+    // the extension id (manifest key or the id WebView2 derives from the folder path).
+    private bool ReconcileRegistry(List<ExtensionRecord> registry)
+    {
+        var changed = false;
+        if (!Directory.Exists(Root)) return changed;
+        foreach (var folder in Directory.GetDirectories(Root))
+        {
+            if (!File.Exists(Path.Combine(folder, "manifest.json"))) continue;
+            if (File.Exists(Path.Combine(folder, IgnoreMarker))) continue;
+            if (registry.Any(r => string.Equals(Path.GetFullPath(r.Folder), Path.GetFullPath(folder),
+                    StringComparison.OrdinalIgnoreCase))) continue;
+            var id = TryReadManifestKeyId(folder) ?? ComputeFolderId(folder);
+            if (id is null) continue;
+            registry.Add(new ExtensionRecord
+            {
+                Id = id,
+                Folder = Path.GetFullPath(folder),
+                Name = ReadManifestIdentity(folder) is { Length: > 0 } identity
+                    ? identity.Split('|')[0]
+                    : Path.GetFileName(folder)
+            });
+            if (!File.Exists(Path.Combine(Root, "meta-" + id + ".json")))
+            {
+                WriteMetaSidecar(id, folder);
+            }
+            changed = true;
+        }
+        return changed;
+    }
+
+    // A previous install could leave two copies of the same extension on disk; keep the one the
+    // profile already knows about, drop the duplicate from the registry and mark its folder so a
+    // later scan does not register it again.
+    private List<string> DeduplicateFolders(List<ExtensionRecord> registry, HashSet<string> installed)
+    {
+        var removedIds = new List<string>();
+        var groups = registry
+            .Where(r => File.Exists(Path.Combine(r.Folder, "manifest.json")))
+            .GroupBy(r => ReadManifestIdentity(r.Folder), StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Key.Length > 0 && g.Count() > 1)
+            .ToList();
+        foreach (var group in groups)
+        {
+            var keep = group.FirstOrDefault(r => installed.Contains(r.Id)) ?? group.First();
+            foreach (var record in group.Where(r => !ReferenceEquals(r, keep)).ToList())
+            {
+                registry.Remove(record);
+                if (installed.Contains(record.Id)) removedIds.Add(record.Id);
+                try { File.WriteAllText(Path.Combine(record.Folder, IgnoreMarker), ""); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // The folder may be read-only; the extension is still removed from the registry.
+                }
+            }
+        }
+        return removedIds;
+    }
+
+    private static string ReadManifestIdentity(string folder)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "manifest.json")));
+            var root = doc.RootElement;
+            var name = root.TryGetProperty("name", out var n) ? n.GetString() : null;
+            if (string.IsNullOrWhiteSpace(name)) return "";
+            if (name.StartsWith("__MSG_", StringComparison.Ordinal))
+            {
+                var locale = root.TryGetProperty("default_locale", out var loc) ? loc.GetString() : null;
+                name = ResolveLocalizedMessage(folder, name, locale);
+            }
+            if (string.IsNullOrWhiteSpace(name)) return "";
+            var version = root.TryGetProperty("version", out var v) ? v.GetString() : "";
+            return name.Trim() + "|" + version;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException
+                                       or UnauthorizedAccessException)
+        {
+            return "";
+        }
+    }
+
+    // WebView2 derives ids for unpacked extensions from SHA-256 of the absolute path encoded as
+    // UTF-16LE, with each hex nibble mapped to a-p. Reproducing it lets older installs be repaired.
+    private static string? ComputeFolderId(string folder)
+    {
+        try
+        {
+            var full = Path.GetFullPath(folder);
+            var hash = SHA256.HashData(Encoding.Unicode.GetBytes(full));
+            var chars = new char[32];
+            for (var i = 0; i < 16; i++)
+            {
+                chars[i * 2] = (char)('a' + (hash[i] >> 4));
+                chars[i * 2 + 1] = (char)('a' + (hash[i] & 0xF));
+            }
+            return new string(chars);
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static string? TryReadManifestKeyId(string folder)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "manifest.json")));
+            if (!doc.RootElement.TryGetProperty("key", out var key) || key.GetString() is not { } value)
+            {
+                return null;
+            }
+            var bytes = Convert.FromBase64String(value);
+            var hash = SHA256.HashData(bytes);
+            var chars = new char[32];
+            for (var i = 0; i < 16; i++)
+            {
+                chars[i * 2] = (char)('a' + (hash[i] >> 4));
+                chars[i * 2 + 1] = (char)('a' + (hash[i] & 0xF));
+            }
+            return new string(chars);
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or FormatException
+                                       or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private List<ExtensionRecord> LoadRegistry()
+    {
+        try
+        {
+            if (!File.Exists(RegistryPath)) return new List<ExtensionRecord>();
+            return JsonSerializer.Deserialize<List<ExtensionRecord>>(File.ReadAllText(RegistryPath))
+                   ?? new List<ExtensionRecord>();
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return new List<ExtensionRecord>();
+        }
+    }
+
+    private void SaveRegistry(List<ExtensionRecord> registry)
+    {
+        try
+        {
+            Directory.CreateDirectory(Root);
+            var temp = RegistryPath + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(registry,
+                new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(temp, RegistryPath, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The profile copy still works for the current session.
+        }
+    }
+
+    private void RecordInstalled(CoreWebView2BrowserExtension extension, string folder)
+    {
+        var registry = LoadRegistry();
+        var full = Path.GetFullPath(folder);
+        registry.RemoveAll(r => string.Equals(r.Id, extension.Id, StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(Path.GetFullPath(r.Folder), full,
+                                    StringComparison.OrdinalIgnoreCase));
+        registry.Add(new ExtensionRecord
+        {
+            Id = extension.Id,
+            Name = extension.Name,
+            Folder = full,
+            Enabled = extension.IsEnabled
+        });
+        SaveRegistry(registry);
     }
 
     public async Task<IReadOnlyList<InstalledExtension>> ListAsync()
     {
+        AddRestoreRetry();
+        await EnsureRestoredAsync();
         var profile = _profile ?? throw new InvalidOperationException("O navegador ainda não iniciou.");
         var list = await profile.GetBrowserExtensionsAsync();
         return list
+            .Where(e => !InternalIds.Contains(e.Id))
             .Select(e =>
             {
                 var manifest = ReadManifest(e.Id);
@@ -62,6 +342,11 @@ public sealed partial class ExtensionService
             })
             .OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
+    }
+
+    private void AddRestoreRetry()
+    {
+        if (_restoreTask == null && _profile != null) _restoreTask = RestoreInstalledAsync();
     }
 
     private (string Version, string Description, string? IconPath) ReadManifest(string id)
@@ -186,25 +471,49 @@ public sealed partial class ExtensionService
 
     public async Task<string> InstallFromFolderAsync(string folder)
     {
+        await EnsureRestoredAsync();
         var profile = _profile ?? throw new InvalidOperationException("O navegador ainda não iniciou.");
         if (!File.Exists(Path.Combine(folder, "manifest.json")))
         {
             throw new InvalidOperationException("A pasta escolhida não contém um manifest.json de extensão.");
         }
-        var extension = await profile.AddBrowserExtensionAsync(folder);
-        var target = Path.Combine(Root, extension.Id);
-        if (!string.Equals(
-                Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar),
-                Path.GetFullPath(target).TrimEnd(Path.DirectorySeparatorChar),
-                StringComparison.OrdinalIgnoreCase))
+        // Install from a stable copy inside the profile so the extension survives the original
+        // folder being moved or deleted.
+        var target = Path.GetFullPath(folder);
+        if (!IsInsideRoot(target))
         {
-            try { CopyDirectory(folder, target); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // The extension is installed; keeping a local copy only feeds the card details.
-            }
+            target = UniqueFolder(Path.Combine(Root, UnpackedName(folder)));
+            CopyDirectory(folder, target);
         }
+        var extension = await profile.AddBrowserExtensionAsync(target);
+        WriteMetaSidecar(extension.Id, target);
+        RecordInstalled(extension, target);
+        Changed?.Invoke(this, EventArgs.Empty);
         return string.IsNullOrWhiteSpace(extension.Name) ? extension.Id : extension.Name;
+    }
+
+    private bool IsInsideRoot(string path)
+    {
+        var root = Path.GetFullPath(Root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string UnpackedName(string folder)
+    {
+        var name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (string.IsNullOrWhiteSpace(name)) name = "extension";
+        foreach (var ch in Path.GetInvalidFileNameChars()) name = name.Replace(ch, '-');
+        return name;
+    }
+
+    private static string UniqueFolder(string preferred)
+    {
+        if (!Directory.Exists(preferred)) return preferred;
+        for (var i = 2; ; i++)
+        {
+            var candidate = preferred + "-" + i;
+            if (!Directory.Exists(candidate)) return candidate;
+        }
     }
 
     private static void CopyDirectory(string source, string target)
@@ -222,6 +531,7 @@ public sealed partial class ExtensionService
 
     public async Task<string> InstallFromWebStoreAsync(string urlOrId)
     {
+        await EnsureRestoredAsync();
         var profile = _profile ?? throw new InvalidOperationException("O navegador ainda não iniciou.");
         var id = ParseExtensionId(urlOrId)
                  ?? throw new ArgumentException("Informe o link da Chrome Web Store ou o ID de 32 letras da extensão.");
@@ -236,55 +546,72 @@ public sealed partial class ExtensionService
             throw new InvalidOperationException("O pacote baixado não contém um manifest.json válido.");
         }
         var extension = await profile.AddBrowserExtensionAsync(folder);
-        // WebView2 assigns its own profile id to unpacked folders; keep the cache under that id
-        // so the card can read version, description and icon from the manifest.
-        var loadedFolder = Path.Combine(Root, extension.Id);
+        // The folder stays where it is: WebView2 re-registers the extension from this path on the
+        // next start, so moving it would leave a dangling registration.
+        WriteMetaSidecar(extension.Id, folder);
         if (!string.Equals(extension.Id, id, StringComparison.OrdinalIgnoreCase))
         {
-            try
-            {
-                if (!Directory.Exists(loadedFolder)) Directory.Move(folder, loadedFolder);
-                else Directory.Delete(folder, recursive: true);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                try
-                {
-                    CopyDirectory(folder, loadedFolder);
-                    Directory.Delete(folder, recursive: true);
-                }
-                catch (Exception copyEx) when (copyEx is IOException or UnauthorizedAccessException)
-                {
-                    // The extension is installed; the cache only feeds the card details.
-                }
-            }
+            WriteMetaSidecar(id, folder);
         }
+        RecordInstalled(extension, folder);
+        Changed?.Invoke(this, EventArgs.Empty);
         return string.IsNullOrWhiteSpace(extension.Name) ? extension.Id : extension.Name;
     }
 
     public async Task RemoveAsync(string id)
     {
+        await EnsureRestoredAsync();
         var profile = _profile ?? throw new InvalidOperationException("O navegador ainda não iniciou.");
         var list = await profile.GetBrowserExtensionsAsync();
         var extension = list.FirstOrDefault(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));
         if (extension != null) await extension.RemoveAsync();
+        var registry = LoadRegistry();
+        var record = registry.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (record != null)
+        {
+            registry.Remove(record);
+            SaveRegistry(registry);
+            if (IsInsideRoot(record.Folder))
+            {
+                try
+                {
+                    if (Directory.Exists(record.Folder)) Directory.Delete(record.Folder, recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // The profile may still hold a file handle; the extension itself is removed.
+                }
+            }
+        }
         var folder = Path.Combine(Root, id);
         try
         {
             if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            var sidecar = Path.Combine(Root, "meta-" + id + ".json");
+            if (File.Exists(sidecar)) File.Delete(sidecar);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The profile may still hold a file handle; the extension itself is already removed.
+            // The extension itself is already removed.
         }
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public async Task SetEnabledAsync(string id, bool enabled)
     {
+        await EnsureRestoredAsync();
         var profile = _profile ?? throw new InvalidOperationException("O navegador ainda não iniciou.");
         var list = await profile.GetBrowserExtensionsAsync();
         var extension = list.FirstOrDefault(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));
         if (extension != null) await extension.EnableAsync(enabled);
+        var registry = LoadRegistry();
+        var record = registry.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (record != null && record.Enabled != enabled)
+        {
+            record.Enabled = enabled;
+            SaveRegistry(registry);
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public async Task ClearCookiesAndCacheAsync()

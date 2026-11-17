@@ -1,4 +1,5 @@
-﻿using System.ComponentModel;
+﻿using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
@@ -33,6 +34,7 @@ public partial class MainWindow : Window
     private readonly ShieldService _shields;
     private readonly CosmeticInjector _cosmetics;
     private readonly ExtensionService _extensions = new();
+    private readonly ObservableCollection<InstalledExtension> _extensionBadges = new();
     private readonly DispatcherTimer _memoryTimer;
     private readonly DispatcherTimer _hibernateTimer;
     private readonly SettingsSection? _startupSection;
@@ -71,6 +73,9 @@ public partial class MainWindow : Window
 
         TabStrip.ItemsSource = _tabs.Tabs;
         TabRailList.ItemsSource = _tabs.Tabs;
+        ExtensionBar.ItemsSource = _extensionBadges;
+        _extensions.Changed += (_, _) =>
+            Dispatcher.BeginInvoke(new Action(() => _ = RefreshExtensionBadgesAsync()));
         _tabs.ActiveChanged += (_, tab) => OnActiveChanged(tab);
         _tabs.TabsChanged += (_, _) => OnTabsChanged();
         _downloads.Changed += (_, _) => { if (DownloadsPanel.Visibility == Visibility.Visible) DownloadsList.Items.Refresh(); };
@@ -108,7 +113,37 @@ public partial class MainWindow : Window
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
-        await NewTabAsync(NewTabUrl, false);
+        var restored = 0;
+        var custom = false;
+        if (_startupSection is null)
+        {
+            if (_profile.Settings.StartupMode == "session")
+            {
+                var urls = _profile.LastSession.Urls.Where(IsRestorable).Take(20).ToList();
+                foreach (var url in urls)
+                {
+                    await NewTabAsync(url, false);
+                    restored++;
+                }
+                if (restored > 0)
+                {
+                    var index = Math.Clamp(_profile.LastSession.ActiveIndex, 0, _tabs.Tabs.Count - 1);
+                    _tabs.Select(_tabs.Tabs[index]);
+                }
+            }
+            else if (_profile.Settings.StartupMode == "custom")
+            {
+                foreach (var url in _profile.Settings.StartupUrls
+                             .Select(NormalizeStartupUrl).Where(IsRestorable).Take(20))
+                {
+                    await NewTabAsync(url!, false);
+                    custom = true;
+                }
+            }
+        }
+        if (_tabs.Tabs.Count == 0) await NewTabAsync(NewTabUrl, false);
+        if (restored > 0) StatusText.Text = $"Sessão restaurada com {restored} aba(s).";
+        else if (custom) StatusText.Text = "Sites iniciais abertos.";
         FocusAddress(selectAll: false);
         if (_startupSection is { } section)
         {
@@ -170,20 +205,79 @@ public partial class MainWindow : Window
         return _privateEnv.Environment;
     }
 
+    private async Task RefreshExtensionBadgesAsync()
+    {
+        if (!_extensions.IsReady) return;
+        IReadOnlyList<InstalledExtension> list;
+        try
+        {
+            list = await _extensions.ListAsync();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException
+                                       or System.Runtime.InteropServices.COMException)
+        {
+            return;
+        }
+        var enabled = list.Where(e => e.IsEnabled).Take(6).ToList();
+        _extensionBadges.Clear();
+        foreach (var extension in enabled) _extensionBadges.Add(extension);
+        ExtensionBar.Visibility = enabled.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ExtensionBadge_Click(object sender, RoutedEventArgs e) =>
+        DeferSettings(SettingsSection.Extensions);
+
+    private async Task LoadFaviconAsync(BrowserTab tab, CoreWebView2 core)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            await Dispatcher.InvokeAsync(() => _ = LoadFaviconAsync(tab, core));
+            return;
+        }
+        try
+        {
+            var stream = await core.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
+            if (stream == null) return;
+            using (stream)
+            {
+                var image = new BitmapImage();
+                image.BeginInit();
+                image.CacheOption = BitmapCacheOption.OnLoad;
+                image.StreamSource = stream;
+                image.EndInit();
+                if (image.CanFreeze) image.Freeze();
+                if (ReferenceEquals(tab.WebView?.CoreWebView2, core)) tab.Favicon = image;
+            }
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException
+                                       or InvalidOperationException
+                                       or ArgumentException
+                                       or IOException
+                                       or NotSupportedException)
+        {
+            // A tab can be torn down or navigate away while the icon is decoded.
+        }
+    }
+
     private void WireCore(BrowserTab tab, WebView2 view, CoreWebView2 core)
     {
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = true;
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = true;
+        core.Profile.IsPasswordAutosaveEnabled = _profile.Settings.SavePasswords;
+        core.Profile.IsGeneralAutofillEnabled = _profile.Settings.SavePasswords;
         _shields.Attach(tab, core);
         _cosmetics.Attach(tab, core);
         _downloads.Attach(core);
         _ = core.AddScriptToExecuteOnDocumentCreatedAsync(
             "(function(){window.__VELAR__ = " + BuildNewTabConfigJson() + ";})();");
+        core.FaviconChanged += (_, _) => _ = LoadFaviconAsync(tab, core);
 
+        var navSeq = 0L;
         core.NavigationStarting += (_, args) =>
         {
+            navSeq++;
             tab.IsLoading = true;
             tab.Url = args.Uri;
             if (tab.IsActive) LoadingBar.Visibility = Visibility.Visible;
@@ -193,7 +287,7 @@ public partial class MainWindow : Window
             }
             if (tab.IsActive) UpdateAddress();
         };
-        core.NavigationCompleted += (_, args) =>
+        core.NavigationCompleted += async (_, args) =>
         {
             tab.IsLoading = false;
             if (ReferenceEquals(_tabs.Active, tab)) LoadingBar.Visibility = Visibility.Collapsed;
@@ -215,14 +309,22 @@ public partial class MainWindow : Window
                 {
                     ApplyNewTabConfig(core);
                 }
+                if (tab.Favicon == null) _ = LoadFaviconAsync(tab, core);
             }
             else
             {
                 var failed = tab.Url ?? "";
-                if (!IsInternal(failed))
+                var seq = navSeq;
+                // Redirects, cancelled downloads and superseded navigations abort the previous
+                // load; only show the error page when nothing else replaced it.
+                if (!IsInternal(failed) && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                 {
-                    var errorUrl = $"https://velar.local/error.html?url={Uri.EscapeDataString(failed)}&code={args.WebErrorStatus}";
-                    try { core.Navigate(errorUrl); } catch { }
+                    await Task.Delay(700);
+                    if (seq == navSeq && ReferenceEquals(tab.WebView?.CoreWebView2, core))
+                    {
+                        var errorUrl = $"https://velar.local/error.html?url={Uri.EscapeDataString(failed)}&code={args.WebErrorStatus}";
+                        try { core.Navigate(errorUrl); } catch (InvalidOperationException) { }
+                    }
                 }
             }
             if (ReferenceEquals(_tabs.Active, tab))
@@ -297,6 +399,7 @@ public partial class MainWindow : Window
         }
         else
         {
+            if (tab.WebView.CoreWebView2 is { IsSuspended: true } core) core.Resume();
             tab.WebView.Focus();
         }
     }
@@ -306,7 +409,21 @@ public partial class MainWindow : Window
         foreach (var tab in _tabs.Tabs)
         {
             if (tab.WebView == null) continue;
-            tab.WebView.Visibility = ReferenceEquals(tab, _tabs.Active) ? Visibility.Visible : Visibility.Collapsed;
+            var isActive = ReferenceEquals(tab, _tabs.Active);
+            tab.WebView.Visibility = isActive ? Visibility.Visible : Visibility.Collapsed;
+            try
+            {
+                if (tab.WebView.CoreWebView2 is { } core)
+                {
+                    core.MemoryUsageTargetLevel = isActive
+                        ? CoreWebView2MemoryUsageTargetLevel.Normal
+                        : CoreWebView2MemoryUsageTargetLevel.Low;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // The WebView can be shutting down while visibility changes.
+            }
         }
     }
 
@@ -329,6 +446,17 @@ public partial class MainWindow : Window
 
     private void HibernateIdleTabs()
     {
+        // Suspend background tabs quickly (Chromium keeps their JS alive without rendering),
+        // then discard them entirely after the configured idle time.
+        var suspendCutoff = DateTime.UtcNow.AddMinutes(-2);
+        foreach (var tab in _tabs.Tabs)
+        {
+            if (ReferenceEquals(tab, _tabs.Active) || tab.IsLoading) continue;
+            var core = tab.WebView?.CoreWebView2;
+            if (core == null || core.IsSuspended || tab.LastAccess > suspendCutoff) continue;
+            try { _ = core.TrySuspendAsync(); } catch (InvalidOperationException) { }
+        }
+
         foreach (var tab in TabHibernator.FindIdle(_tabs.Tabs, _tabs.Active,
                      _profile.Settings.HibernateMinutes, DateTime.UtcNow))
         {
@@ -581,6 +709,19 @@ public partial class MainWindow : Window
     private static bool IsInternal(string? url) =>
         url != null && url.StartsWith("https://velar.local/", StringComparison.OrdinalIgnoreCase);
 
+    private static bool IsRestorable(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+        && !IsInternal(url);
+
+    private static string? NormalizeStartupUrl(string? raw)
+    {
+        var text = raw?.Trim();
+        if (string.IsNullOrEmpty(text)) return null;
+        if (!text.Contains("://", StringComparison.Ordinal)) text = "https://" + text;
+        return IsRestorable(text) ? text : null;
+    }
+
     private static bool IsNewTab(string? url) =>
         url != null && url.Contains("velar.local/newtab.html", StringComparison.OrdinalIgnoreCase);
 
@@ -718,6 +859,13 @@ public partial class MainWindow : Window
         _theme.Apply(_profile.Settings.Theme);
         ApplyTabLayout();
         PushNewTabConfig();
+        foreach (var tab in _tabs.Tabs)
+        {
+            if (tab.WebView?.CoreWebView2 is not { } core) continue;
+            core.Profile.IsPasswordAutosaveEnabled = _profile.Settings.SavePasswords;
+            core.Profile.IsGeneralAutofillEnabled = _profile.Settings.SavePasswords;
+        }
+        _ = RefreshExtensionBadgesAsync();
         HistoryList.Items.Refresh();
         BookmarksList.Items.Refresh();
         UpdateBookmarkButton();
@@ -920,6 +1068,18 @@ public partial class MainWindow : Window
 
     private void MenuDownloads_Click(object sender, RoutedEventArgs e) => ShowPanel(PanelKind.Downloads);
 
+    private void MenuPasswords_Click(object sender, RoutedEventArgs e) =>
+        DeferSettings(SettingsSection.Data);
+
+    private void MenuTranslate_Click(object sender, RoutedEventArgs e)
+    {
+        var url = _tabs.Active?.Url;
+        if (!IsRestorable(url)) return;
+        _ = NewTabAsync(
+            "https://translate.google.com/translate?sl=auto&tl=pt-BR&u=" + Uri.EscapeDataString(url!),
+            false);
+    }
+
     private void MenuSettings_Click(object sender, RoutedEventArgs e) =>
         DeferSettings(SettingsSection.Appearance);
 
@@ -999,6 +1159,18 @@ public partial class MainWindow : Window
         _memoryTimer.Stop();
         _hibernateTimer.Stop();
         _theme.Dispose();
+        try
+        {
+            var restorable = _tabs.Tabs
+                .Where(t => !t.IsPrivate && IsRestorable(t.Url))
+                .ToList();
+            var activeIndex = restorable.FindIndex(t => ReferenceEquals(t, _tabs.Active));
+            _profile.SaveSession(restorable.Select(t => t.Url!), activeIndex);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The closing path never blocks the window from going away.
+        }
         foreach (var tab in _tabs.Tabs)
         {
             var view = tab.WebView;

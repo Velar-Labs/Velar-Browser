@@ -73,7 +73,10 @@ public sealed class BrowserTab : INotifyPropertyChanged
     public BitmapSource? Favicon
     {
         get => _favicon;
-        set => Set(ref _favicon, value);
+        set
+        {
+            if (Set(ref _favicon, value)) OnPropertyChanged(nameof(HasFavicon));
+        }
     }
 
     public DateTime LastAccess
@@ -88,7 +91,17 @@ public sealed class BrowserTab : INotifyPropertyChanged
 
     public string HostKey => UrlResolver.HostKey(Url);
     public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? HostKey : Title;
-    public string Initial => string.IsNullOrEmpty(DisplayTitle) ? "•" : DisplayTitle[..1].ToUpperInvariant();
+    public string Initial
+    {
+        get
+        {
+            foreach (var ch in DisplayTitle)
+            {
+                if (char.IsLetterOrDigit(ch)) return char.ToUpperInvariant(ch).ToString();
+            }
+            return "•";
+        }
+    }
     public string DisplayUrl => Url ?? "";
     public bool HasFavicon => Favicon != null;
 

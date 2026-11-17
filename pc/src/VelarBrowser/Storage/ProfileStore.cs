@@ -13,6 +13,7 @@ public sealed class ProfileStore
     public List<HistoryEntry> History { get; } = new();
     public List<Bookmark> Bookmarks { get; } = new();
     public Dictionary<string, bool> SiteSettings { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public SessionState LastSession { get; private set; } = new();
 
     private ProfileStore(string root) => _root = root;
 
@@ -34,6 +35,7 @@ public sealed class ProfileStore
         {
             SiteSettings[pair.Key] = pair.Value;
         }
+        LastSession = JsonStore.Load(Path.Combine(_root, "session.json"), () => new SessionState());
     }
 
     public void Save()
@@ -44,6 +46,21 @@ public sealed class ProfileStore
             JsonStore.Save(Path.Combine(_root, "history.json"), History);
             JsonStore.Save(Path.Combine(_root, "bookmarks.json"), Bookmarks);
             JsonStore.Save(Path.Combine(_root, "site_settings.json"), SiteSettings);
+            JsonStore.Save(Path.Combine(_root, "session.json"), LastSession);
+        }
+    }
+
+    public void SaveSession(IEnumerable<string> urls, int activeIndex)
+    {
+        lock (_gate)
+        {
+            LastSession = new SessionState
+            {
+                Urls = urls.ToList(),
+                ActiveIndex = Math.Max(0, activeIndex),
+                SavedAt = DateTime.Now
+            };
+            JsonStore.Save(Path.Combine(_root, "session.json"), LastSession);
         }
     }
 

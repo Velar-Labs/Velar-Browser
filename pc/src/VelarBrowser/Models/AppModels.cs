@@ -16,6 +16,9 @@ public sealed class AppSettings
     public bool ShieldEnabled { get; set; } = true;
     public bool HttpsOnly { get; set; } = true;
     public int HibernateMinutes { get; set; } = 15;
+    public string StartupMode { get; set; } = "session";
+    public List<string> StartupUrls { get; set; } = new();
+    public bool SavePasswords { get; set; } = true;
     public bool VerticalTabs { get; set; } = true;
     public bool TabRailCollapsed { get; set; }
     public double TabRailWidth { get; set; } = 228;
@@ -44,4 +47,11 @@ public sealed class Bookmark
     public string Url { get; set; } = "";
     public string Title { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+public sealed class SessionState
+{
+    public List<string> Urls { get; set; } = new();
+    public int ActiveIndex { get; set; }
+    public DateTime SavedAt { get; set; } = DateTime.Now;
 }

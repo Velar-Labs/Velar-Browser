@@ -46,12 +46,27 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Border Width="14" Height="14" CornerRadius="4"
-                            Background="{DynamicResource Accent}" VerticalAlignment="Center"
-                            Visibility="{Binding IsPrivate, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Text="P" Foreground="White" FontSize="8" FontWeight="Bold"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
+                    <Grid VerticalAlignment="Center">
+                        <Image Width="14" Height="14" VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality" Source="{Binding Favicon}">
+                            <Image.Style>
+                                <Style TargetType="Image">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasFavicon}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Image.Style>
+                        </Image>
+                        <Border Width="14" Height="14" CornerRadius="4"
+                                Background="{DynamicResource Accent}" VerticalAlignment="Center"
+                                Visibility="{Binding IsPrivate, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="P" Foreground="White" FontSize="8" FontWeight="Bold"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </Grid>
                     <TextBlock Grid.Column="1" Margin="6,0" Text="{Binding DisplayTitle}"
                                FontSize="12" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis" />
@@ -64,11 +79,14 @@
         </DataTemplate>
 
         <DataTemplate x:Key="VerticalTabTemplate">
-            <Border x:Name="TabRoot" Height="34" Margin="0,0,0,2" Padding="8,0" CornerRadius="8"
+            <Border x:Name="TabRoot" CornerRadius="8"
                     MouseLeftButtonDown="TabRoot_MouseLeftButtonDown" ToolTip="{Binding DisplayTitle}">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Background" Value="Transparent" />
+                        <Setter Property="Height" Value="34" />
+                        <Setter Property="Margin" Value="0,0,0,2" />
+                        <Setter Property="Padding" Value="8,0" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsActive}" Value="True">
                                 <Setter Property="Background" Value="{DynamicResource TabActiveBg}" />
@@ -78,7 +96,12 @@
                             </Trigger>
                             <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
                                          Value="True">
+                                <Setter Property="Width" Value="40" />
+                                <Setter Property="Height" Value="40" />
+                                <Setter Property="Margin" Value="0,0,0,4" />
                                 <Setter Property="Padding" Value="0" />
+                                <Setter Property="CornerRadius" Value="12" />
+                                <Setter Property="HorizontalAlignment" Value="Center" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
@@ -99,38 +122,65 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Border CornerRadius="6" Background="{DynamicResource AccentSoft}"
-                            VerticalAlignment="Center">
-                        <Border.Style>
-                            <Style TargetType="Border">
+                    <Grid VerticalAlignment="Center">
+                        <Grid.Style>
+                            <Style TargetType="Grid">
                                 <Setter Property="Width" Value="20" />
                                 <Setter Property="Height" Value="20" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
                                                  Value="True">
-                                        <Setter Property="Width" Value="28" />
-                                        <Setter Property="Height" Value="28" />
-                                        <Setter Property="CornerRadius" Value="9" />
+                                        <Setter Property="Width" Value="26" />
+                                        <Setter Property="Height" Value="26" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
-                        </Border.Style>
-                        <TextBlock Text="{Binding Initial}" Foreground="{DynamicResource AccentText}"
-                                   FontWeight="SemiBold"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="FontSize" Value="10" />
+                        </Grid.Style>
+                        <Border x:Name="LetterTile" CornerRadius="6" Background="{DynamicResource AccentSoft}">
+                            <Border.Style>
+                                <Style TargetType="Border">
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                     Value="True">
-                                            <Setter Property="FontSize" Value="13" />
+                                        <DataTrigger Binding="{Binding HasFavicon}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsPrivate}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource Accent}" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </Border>
+                            </Border.Style>
+                            <TextBlock Text="{Binding Initial}" Foreground="{DynamicResource AccentText}"
+                                       FontWeight="SemiBold"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="FontSize" Value="10" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsPrivate}" Value="True">
+                                                <Setter Property="Foreground" Value="White" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                         Value="True">
+                                                <Setter Property="FontSize" Value="12" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Border>
+                        <Image Source="{Binding Favicon}" RenderOptions.BitmapScalingMode="HighQuality">
+                            <Image.Style>
+                                <Style TargetType="Image">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasFavicon}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Image.Style>
+                        </Image>
+                    </Grid>
                     <TextBlock Grid.Column="1" Margin="8,0,4,0" Text="{Binding DisplayTitle}"
                                FontSize="12" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis">
@@ -243,6 +293,7 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
                         <Button x:Name="TabRailToggle" Content="&#xE76B;" FontFamily="Segoe MDL2 Assets"
@@ -325,7 +376,31 @@
                                            FontSize="12" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
-                        <Button Grid.Column="8" Content="&#xE712;" FontFamily="Segoe MDL2 Assets"
+                        <ItemsControl x:Name="ExtensionBar" Grid.Column="8" VerticalAlignment="Center"
+                                      Margin="4,0" Visibility="Collapsed">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Width="28" Height="28" Margin="1,0" Padding="0"
+                                            Style="{StaticResource IconButton}"
+                                            ToolTip="{Binding Name}" Tag="{Binding}"
+                                            Click="ExtensionBadge_Click">
+                                        <Grid Width="16" Height="16">
+                                            <TextBlock Text="{Binding Initial}" FontSize="11"
+                                                       Foreground="{DynamicResource TextSecondary}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Image Source="{Binding IconPath}" Stretch="Uniform"
+                                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Grid.Column="9" Content="&#xE712;" FontFamily="Segoe MDL2 Assets"
                                 FontSize="14" Width="34" Height="32" VerticalAlignment="Center"
                                 Style="{StaticResource IconButton}" Click="Menu_Click"
                                 AutomationProperties.Name="Menu" ToolTip="Menu">
@@ -337,6 +412,8 @@
                                     <MenuItem Header="Histórico" Click="MenuHistory_Click" />
                                     <MenuItem Header="Favoritos" Click="MenuBookmarks_Click" />
                                     <MenuItem Header="Downloads" Click="MenuDownloads_Click" />
+                                    <MenuItem Header="Senhas e logins" Click="MenuPasswords_Click" />
+                                    <MenuItem Header="Traduzir página" Click="MenuTranslate_Click" />
                                     <Separator />
                                     <MenuItem x:Name="MenuVerticalTabs" Header="Abas laterais"
                                               IsCheckable="True" Click="MenuVerticalTabs_Click" />

@@ -56,6 +56,38 @@
                 </Setter>
             </Style>
 
+            <Style x:Key="StartupOption" TargetType="RadioButton">
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Border x:Name="Row" Background="Transparent" CornerRadius="7" Padding="4,8">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border x:Name="Ring" Width="18" Height="18" CornerRadius="9"
+                                            BorderBrush="{DynamicResource TextMuted}" BorderThickness="1.5"
+                                            Background="Transparent" VerticalAlignment="Center">
+                                        <Ellipse x:Name="Dot" Width="8" Height="8"
+                                                 Fill="{DynamicResource Accent}" Visibility="Collapsed" />
+                                    </Border>
+                                    <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center"
+                                                      RecognizesAccessKey="True" />
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                    <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource ControlHover}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <Style TargetType="ComboBox">
                 <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
                 <Setter Property="Background" Value="{DynamicResource InputBg}" />

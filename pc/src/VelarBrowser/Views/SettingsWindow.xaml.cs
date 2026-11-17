@@ -106,6 +106,21 @@ public partial class SettingsWindow : Window
         RailCollapsedBox.IsChecked = settings.TabRailCollapsed;
         RailWidthSlider.Value = Math.Clamp(settings.TabRailWidth, 64, 420);
         RailWidthLabel.Text = $"{Math.Round(RailWidthSlider.Value)} px";
+        switch (settings.StartupMode)
+        {
+            case "newtab":
+                StartupNewTabOption.IsChecked = true;
+                break;
+            case "custom":
+                StartupCustomOption.IsChecked = true;
+                break;
+            default:
+                StartupSessionOption.IsChecked = true;
+                break;
+        }
+        StartupUrlsBox.Text = string.Join(Environment.NewLine, settings.StartupUrls);
+        StartupMode_Changed(this, new RoutedEventArgs());
+        SavePasswordsBox.IsChecked = settings.SavePasswords;
         ShieldBox.IsChecked = settings.ShieldEnabled;
         HttpsBox.IsChecked = settings.HttpsOnly;
 
@@ -480,8 +495,25 @@ public partial class SettingsWindow : Window
         settings.VerticalTabs = VerticalTabsBox.IsChecked == true;
         settings.TabRailCollapsed = settings.VerticalTabs && RailCollapsedBox.IsChecked == true;
         settings.TabRailWidth = Math.Round(RailWidthSlider.Value);
+        settings.StartupMode = StartupCustomOption.IsChecked == true ? "custom"
+            : StartupNewTabOption.IsChecked == true ? "newtab"
+            : "session";
+        settings.StartupUrls = StartupUrlsBox.Text
+            .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0)
+            .ToList();
+        settings.SavePasswords = SavePasswordsBox.IsChecked == true;
         _profile.Save();
         DialogResult = true;
+    }
+
+    private void StartupMode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (StartupUrlsPanel is null) return;
+        StartupUrlsPanel.Visibility = StartupCustomOption.IsChecked == true
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private void RailWidthSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)

@@ -21,19 +21,27 @@ vez de embarcar um Chromium completo.
   genérica e por domínio, contador por aba e total, liga/desliga por site,
   recarregar ao alternar.
 - Histórico, favoritos e downloads com progresso e cancelamento.
-- Abas laterais no estilo Brave, com barra "presa" ou "solta" (recolhida) e
-  alternância para abas no topo (`Ctrl+Shift+E`). Arraste o divisor para ajustar
-  a largura (memorizada); abaixo de 150 px a barra vira só ícones, e o mesmo
-  ajuste está no slider de Configurações › Abas (64–420 px).
+- Abas laterais no estilo Brave, com favicons, barra "presa" ou "solta"
+  (recolhida) e alternância para abas no topo (`Ctrl+Shift+E`). Arraste o
+  divisor para ajustar a largura (memorizada); abaixo de 150 px a barra vira só
+  ícones, e o mesmo ajuste está no slider de Configurações › Início e abas
+  (64–420 px).
+- Ao inicializar: página de nova guia, abas da sessão anterior ou sites
+  personalizados (um por linha). Abas privadas nunca são salvas nem reabertas.
 - Aba privada com perfil WebView2 temporário e isolado.
-- Hibernação de abas inativas (nunca, 5, 15, 30 ou 60 minutos) para reduzir RAM.
-- Configurações em seções (Aparência, Abas, Busca, Escudo, Favoritos,
+- Hibernação de abas inativas (nunca, 5, 15, 30 ou 60 minutos) e nível de
+  memória baixo do WebView2 para reduzir RAM.
+- Senhas e preenchimento automático do WebView2 (oferecer para salvar e
+  preencher logins), com opção em Configurações › Dados.
+- Configurações em seções (Aparência, Início e abas, Busca, Escudo, Favoritos,
   Extensões, Dados, Sobre) com tema claro/escuro/sistema.
 - Importação de favoritos de outros navegadores (Chrome, Edge, Brave, Firefox)
   a partir do perfil detectado ou de um arquivo HTML exportado.
 - Extensões do Chromium: instalação pela Chrome Web Store (ID da extensão) ou
   por pasta descompactada, com cartões no estilo Brave (ícone, nome, versão,
-  descrição), ativar/desativar, remover e "Saiba mais" na loja.
+  descrição), ativar/desativar, remover e "Saiba mais" na loja. As extensões
+  permanecem instaladas entre reinícios e as ativas aparecem na barra de
+  ferramentas (clique abre o gerenciador).
 - Atalhos: `Ctrl+T`, `Ctrl+W`, `Ctrl+L`, `Ctrl+R`, `F5`, `Ctrl+D`, `Ctrl+Tab`,
   `Ctrl+Shift+E`, `Ctrl+,`.
 

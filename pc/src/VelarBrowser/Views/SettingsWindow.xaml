@@ -197,7 +197,7 @@
                         <ListBoxItem>
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE7C4;" Style="{StaticResource NavGlyph}" />
-                                <TextBlock Text="Abas" />
+                                <TextBlock Text="Início e abas" />
                             </StackPanel>
                         </ListBoxItem>
                         <ListBoxItem>
@@ -273,9 +273,37 @@
                         </StackPanel>
 
                         <StackPanel x:Name="PageTabs" Visibility="Collapsed">
-                            <TextBlock Text="Abas" Style="{StaticResource PageTitle}" />
+                            <TextBlock Text="Início e abas" Style="{StaticResource PageTitle}" />
                             <TextBlock Style="{StaticResource PageHint}"
-                                       Text="Abas laterais deixam a navegação mais próxima do Brave e liberam espaço vertical para o site." />
+                                       Text="Escolha o que o Velar abre ao iniciar e como as abas aparecem na lateral." />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Ao inicializar" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="O que abrir quando você abre o navegador."
+                                               Style="{StaticResource RowHint}" Margin="0,0,0,8" />
+                                    <RadioButton x:Name="StartupNewTabOption" GroupName="Startup"
+                                                 Style="{StaticResource StartupOption}"
+                                                 Content="Abrir a página de nova guia"
+                                                 Checked="StartupMode_Changed" />
+                                    <RadioButton x:Name="StartupSessionOption" GroupName="Startup"
+                                                 Style="{StaticResource StartupOption}"
+                                                 Content="Abas abertas da sessão anterior"
+                                                 Checked="StartupMode_Changed" />
+                                    <RadioButton x:Name="StartupCustomOption" GroupName="Startup"
+                                                 Style="{StaticResource StartupOption}"
+                                                 Content="Abrir sites personalizados"
+                                                 Checked="StartupMode_Changed" />
+                                    <StackPanel x:Name="StartupUrlsPanel" Margin="32,4,0,0" Visibility="Collapsed">
+                                        <TextBlock Text="Um site por linha. Ex.: wikipedia.org"
+                                                   Style="{StaticResource RowHint}" Margin="0,0,0,6" />
+                                        <TextBox x:Name="StartupUrlsBox" AcceptsReturn="True" Height="84"
+                                                 TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
+                                                 VerticalContentAlignment="Top" />
+                                    </StackPanel>
+                                    <TextBlock Text="Abas privadas nunca são salvas nem reabertas."
+                                               Style="{StaticResource RowHint}" Margin="0,10,0,0" />
+                                </StackPanel>
+                            </Border>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <CheckBox x:Name="VerticalTabsBox" Content="Usar abas laterais" Margin="0,0,0,6" />
@@ -518,6 +546,14 @@
                                     <Button x:Name="ClearBookmarksButton" Content="Limpar favoritos"
                                             Style="{StaticResource ActionButton}" HorizontalAlignment="Left"
                                             Click="ClearBookmarks_Click" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Senhas e logins" Style="{StaticResource RowTitle}" Margin="0,0,0,6" />
+                                    <TextBlock Text="Usa o preenchimento automático do Windows para guardar logins e preencher usuário e senha nos sites."
+                                               Style="{StaticResource RowHint}" Margin="0,0,0,10" />
+                                    <CheckBox x:Name="SavePasswordsBox" Content="Oferecer para salvar e preencher senhas" />
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource Card}">
