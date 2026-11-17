@@ -18,6 +18,7 @@ public sealed class AppSettings
     public int HibernateMinutes { get; set; } = 15;
     public bool VerticalTabs { get; set; } = true;
     public bool TabRailCollapsed { get; set; }
+    public double TabRailWidth { get; set; } = 228;
     public long TotalBlocked { get; set; }
 
     [JsonIgnore]

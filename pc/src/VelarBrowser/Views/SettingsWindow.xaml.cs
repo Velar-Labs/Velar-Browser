@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 using VelarBrowser.Blocking;
@@ -29,8 +31,12 @@ public partial class SettingsWindow : Window
     private readonly RuleStore _rules;
     private readonly ExtensionService _extensions;
     private readonly Dictionary<BrowserBookmarkSource, TextBlock> _importResults = new();
+    private DispatcherTimer? _extensionsRetry;
+    private int _extensionsRetryAttempts;
 
     public SettingsSection InitialSection { get; set; } = SettingsSection.Appearance;
+
+    public Action<string>? OpenUrl { get; set; }
 
     public SettingsWindow(ProfileStore profile, ThemeService theme, RuleStore rules, ExtensionService extensions)
     {
@@ -98,6 +104,8 @@ public partial class SettingsWindow : Window
 
         VerticalTabsBox.IsChecked = settings.VerticalTabs;
         RailCollapsedBox.IsChecked = settings.TabRailCollapsed;
+        RailWidthSlider.Value = Math.Clamp(settings.TabRailWidth, 64, 420);
+        RailWidthLabel.Text = $"{Math.Round(RailWidthSlider.Value)} px";
         ShieldBox.IsChecked = settings.ShieldEnabled;
         HttpsBox.IsChecked = settings.HttpsOnly;
 
@@ -125,6 +133,7 @@ public partial class SettingsWindow : Window
     {
         NavList.SelectedIndex = (int)section;
         ShowPage(section);
+        ContentScroll.ScrollToTop();
     }
 
     private void ShowPage(SettingsSection section)
@@ -258,18 +267,23 @@ public partial class SettingsWindow : Window
         UpdateDataCounts();
     }
 
+    private const string EngineStartingMessage = "Abrindo o motor do navegador…";
+
     private async Task RefreshExtensionsAsync()
     {
         if (!_extensions.IsReady)
         {
-            ExtensionsStatusText.Text = "Abra uma página no navegador para inicializar o motor antes de instalar extensões.";
+            ExtensionsStatusText.Text = EngineStartingMessage;
+            StartExtensionsRetry();
             return;
         }
+        StopExtensionsRetry();
         try
         {
             var list = await _extensions.ListAsync();
             ExtensionsList.ItemsSource = list;
             ExtensionsEmptyText.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (ExtensionsStatusText.Text == EngineStartingMessage) ExtensionsStatusText.Text = "";
         }
         catch (Exception ex)
         {
@@ -277,36 +291,65 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void StartExtensionsRetry()
+    {
+        _extensionsRetry ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+        _extensionsRetry.Tick -= ExtensionsRetry_Tick;
+        _extensionsRetry.Tick += ExtensionsRetry_Tick;
+        _extensionsRetryAttempts = 0;
+        _extensionsRetry.Start();
+    }
+
+    private void StopExtensionsRetry()
+    {
+        _extensionsRetry?.Stop();
+        _extensionsRetry = null;
+    }
+
+    private async void ExtensionsRetry_Tick(object? sender, EventArgs e)
+    {
+        _extensionsRetryAttempts++;
+        if (_extensionsRetryAttempts > 20)
+        {
+            StopExtensionsRetry();
+            ExtensionsStatusText.Text = "O motor do navegador não iniciou. Feche as configurações e abra uma página.";
+            return;
+        }
+        await RefreshExtensionsAsync();
+    }
+
     private async void ExtensionRefresh_Click(object sender, RoutedEventArgs e) => await RefreshExtensionsAsync();
 
     private async void ExtensionToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (ExtensionsList.SelectedItem is not InstalledExtension extension)
-        {
-            ExtensionsStatusText.Text = "Selecione uma extensão na lista.";
-            return;
-        }
+        if (sender is not ToggleButton toggle || toggle.DataContext is not InstalledExtension extension) return;
+        var enable = toggle.IsChecked == true;
         try
         {
-            await _extensions.SetEnabledAsync(extension.Id, !extension.IsEnabled);
-            ExtensionsStatusText.Text = extension.IsEnabled
-                ? $"{extension.Name} desativada."
-                : $"{extension.Name} ativada.";
+            await _extensions.SetEnabledAsync(extension.Id, enable);
+            ExtensionsStatusText.Text = enable
+                ? $"{extension.Name} ativada."
+                : $"{extension.Name} desativada.";
             await RefreshExtensionsAsync();
         }
         catch (Exception ex)
         {
+            toggle.IsChecked = !enable;
             ExtensionsStatusText.Text = "Falha ao alterar a extensão: " + ex.Message;
+        }
+    }
+
+    private void ExtensionLearnMore_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: InstalledExtension extension })
+        {
+            OpenUrl?.Invoke(extension.StoreUrl);
         }
     }
 
     private async void ExtensionRemove_Click(object sender, RoutedEventArgs e)
     {
-        if (ExtensionsList.SelectedItem is not InstalledExtension extension)
-        {
-            ExtensionsStatusText.Text = "Selecione uma extensão na lista.";
-            return;
-        }
+        if (sender is not FrameworkElement { DataContext: InstalledExtension extension }) return;
         var answer = MessageBox.Show(this, $"Remover a extensão \"{extension.Name}\"?",
             "Velar Browser", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer != MessageBoxResult.Yes) return;
@@ -436,8 +479,17 @@ public partial class SettingsWindow : Window
         settings.HttpsOnly = HttpsBox.IsChecked == true;
         settings.VerticalTabs = VerticalTabsBox.IsChecked == true;
         settings.TabRailCollapsed = settings.VerticalTabs && RailCollapsedBox.IsChecked == true;
+        settings.TabRailWidth = Math.Round(RailWidthSlider.Value);
         _profile.Save();
         DialogResult = true;
+    }
+
+    private void RailWidthSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (RailWidthLabel != null)
+        {
+            RailWidthLabel.Text = $"{Math.Round(e.NewValue)} px";
+        }
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e) => DialogResult = false;

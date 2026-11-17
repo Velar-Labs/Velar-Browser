@@ -22,7 +22,9 @@ vez de embarcar um Chromium completo.
   recarregar ao alternar.
 - Histórico, favoritos e downloads com progresso e cancelamento.
 - Abas laterais no estilo Brave, com barra "presa" ou "solta" (recolhida) e
-  alternância para abas no topo (`Ctrl+Shift+E`).
+  alternância para abas no topo (`Ctrl+Shift+E`). Arraste o divisor para ajustar
+  a largura (memorizada); abaixo de 150 px a barra vira só ícones, e o mesmo
+  ajuste está no slider de Configurações › Abas (64–420 px).
 - Aba privada com perfil WebView2 temporário e isolado.
 - Hibernação de abas inativas (nunca, 5, 15, 30 ou 60 minutos) para reduzir RAM.
 - Configurações em seções (Aparência, Abas, Busca, Escudo, Favoritos,
@@ -30,7 +32,8 @@ vez de embarcar um Chromium completo.
 - Importação de favoritos de outros navegadores (Chrome, Edge, Brave, Firefox)
   a partir do perfil detectado ou de um arquivo HTML exportado.
 - Extensões do Chromium: instalação pela Chrome Web Store (ID da extensão) ou
-  por pasta descompactada, com ativar/desativar e remover.
+  por pasta descompactada, com cartões no estilo Brave (ícone, nome, versão,
+  descrição), ativar/desativar, remover e "Saiba mais" na loja.
 - Atalhos: `Ctrl+T`, `Ctrl+W`, `Ctrl+L`, `Ctrl+R`, `F5`, `Ctrl+D`, `Ctrl+Tab`,
   `Ctrl+Shift+E`, `Ctrl+,`.
 

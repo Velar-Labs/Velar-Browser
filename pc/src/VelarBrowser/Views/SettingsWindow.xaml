@@ -77,6 +77,75 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="LinkButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ExtensionSwitch" TargetType="ToggleButton">
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="20" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Grid Background="Transparent">
+                            <Border x:Name="Track" CornerRadius="10" Background="{DynamicResource InputBg}"
+                                    BorderBrush="{DynamicResource Border}" BorderThickness="1" />
+                            <Ellipse x:Name="Knob" Width="14" Height="14"
+                                     Fill="{DynamicResource TextSecondary}"
+                                     HorizontalAlignment="Left" VerticalAlignment="Center" Margin="3,0,0,0" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource Accent}" />
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                <Setter TargetName="Knob" Property="Fill" Value="White" />
+                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
+                                <Setter TargetName="Knob" Property="Margin" Value="0,0,3,0" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ExtensionMeta" TargetType="TextBlock" BasedOn="{StaticResource RowHint}">
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ExtensionCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource PanelBg}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="14" />
+            <Setter Property="Width" Value="304" />
+            <Setter Property="Margin" Value="0,0,12,12" />
+        </Style>
         <Style x:Key="NavGlyph" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
             <Setter Property="FontSize" Value="13" />
@@ -170,7 +239,7 @@
                     </ListBox>
                 </Border>
 
-                <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="28,24,28,12">
+                <ScrollViewer x:Name="ContentScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="28,24,28,12">
                     <Grid>
                         <StackPanel x:Name="PageAppearance">
                             <TextBlock Text="Aparência" Style="{StaticResource PageTitle}" />
@@ -215,6 +284,26 @@
                                     <CheckBox x:Name="RailCollapsedBox" Content="Deixar a barra de abas solta (recolhida)" />
                                     <TextBlock Text="A barra some e volta pelo botão de abas na barra de ferramentas."
                                                Style="{StaticResource RowHint}" Margin="26,0,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Largura da barra de abas" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Arraste o divisor ao lado das abas ou ajuste aqui. Abaixo de 150 px a barra fica só com ícones."
+                                               Style="{StaticResource RowHint}" Margin="0,0,0,12" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Slider x:Name="RailWidthSlider" Minimum="64" Maximum="420"
+                                                IsSnapToTickEnabled="True" TickFrequency="8"
+                                                VerticalAlignment="Center"
+                                                ValueChanged="RailWidthSlider_ValueChanged" />
+                                        <TextBlock x:Name="RailWidthLabel" Grid.Column="1" Margin="12,0,0,0"
+                                                   Foreground="{DynamicResource TextSecondary}"
+                                                   VerticalAlignment="Center" />
+                                    </Grid>
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource Card}">
@@ -310,32 +399,81 @@
                                        Text="O Velar usa o motor WebView2 do Windows. Muitas extensões do Chrome funcionam, mas APIs exclusivas do Chrome (carteira, sincronização, algumas VPNs) não existem aqui." />
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
-                                    <TextBlock Text="Instaladas" Style="{StaticResource RowTitle}" Margin="0,0,0,8" />
-                                    <ListBox x:Name="ExtensionsList" Height="170" Background="Transparent"
-                                             BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                                        <ListBox.ItemTemplate>
-                                            <DataTemplate>
-                                                <StackPanel Margin="0,3">
-                                                    <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" />
-                                                    <TextBlock Text="{Binding Id}" FontSize="10"
-                                                               Foreground="{DynamicResource TextSecondary}" />
-                                                </StackPanel>
-                                            </DataTemplate>
-                                        </ListBox.ItemTemplate>
-                                    </ListBox>
-                                    <TextBlock x:Name="ExtensionsEmptyText" Text="Nenhuma extensão instalada."
-                                               Style="{StaticResource RowHint}" Margin="0,0,0,8" />
-                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                        <Button x:Name="ExtensionToggleButton" Content="Ativar/Desativar"
-                                                Style="{StaticResource ActionButton}" Margin="0,0,8,0"
-                                                Click="ExtensionToggle_Click" />
-                                        <Button x:Name="ExtensionRemoveButton" Content="Remover"
-                                                Style="{StaticResource ActionButton}" Margin="0,0,8,0"
-                                                Click="ExtensionRemove_Click" />
+                                    <Grid Margin="0,0,0,12">
+                                        <TextBlock Text="Minhas extensões" Style="{StaticResource RowTitle}"
+                                                   VerticalAlignment="Center" />
                                         <Button x:Name="ExtensionRefreshButton" Content="Atualizar"
-                                                Style="{StaticResource ActionButton}"
+                                                Style="{StaticResource LinkButton}" HorizontalAlignment="Right"
+                                                VerticalAlignment="Center" Foreground="{DynamicResource Accent}"
                                                 Click="ExtensionRefresh_Click" />
-                                    </StackPanel>
+                                    </Grid>
+                                    <ItemsControl x:Name="ExtensionsList">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource ExtensionCard}">
+                                                    <StackPanel>
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <Border Width="40" Height="40" CornerRadius="9"
+                                                                    Background="{DynamicResource InputBg}">
+                                                                <Grid>
+                                                                    <TextBlock Text="{Binding Initial}" FontSize="17"
+                                                                               FontWeight="SemiBold"
+                                                                               Foreground="{DynamicResource TextSecondary}"
+                                                                               HorizontalAlignment="Center"
+                                                                               VerticalAlignment="Center" />
+                                                                    <Image Source="{Binding IconPath}" Stretch="Uniform"
+                                                                           Margin="5" />
+                                                                </Grid>
+                                                            </Border>
+                                                            <StackPanel Grid.Column="1" Margin="10,0,8,0"
+                                                                        VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding Name}" FontSize="13"
+                                                                           FontWeight="SemiBold" TextWrapping="NoWrap"
+                                                                           TextTrimming="CharacterEllipsis"
+                                                                           ToolTip="{Binding Name}" />
+                                                                <TextBlock Text="{Binding VersionText}"
+                                                                           Style="{StaticResource ExtensionMeta}" />
+                                                            </StackPanel>
+                                                            <ToggleButton Grid.Column="2" VerticalAlignment="Center"
+                                                                          Style="{StaticResource ExtensionSwitch}"
+                                                                          IsChecked="{Binding IsEnabled, Mode=OneTime}"
+                                                                          Click="ExtensionToggle_Click"
+                                                                          ToolTip="Ativar ou desativar" />
+                                                        </Grid>
+                                                        <TextBlock Text="{Binding Description}"
+                                                                   Style="{StaticResource ExtensionMeta}"
+                                                                   Height="30" Margin="0,10,0,0" TextWrapping="Wrap"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding Id}" FontSize="10"
+                                                                   FontFamily="Consolas, Segoe UI"
+                                                                   Foreground="{DynamicResource TextSecondary}"
+                                                                   Margin="0,8,0,0" TextTrimming="CharacterEllipsis" />
+                                                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                                            <Button Content="Saiba mais" Style="{StaticResource LinkButton}"
+                                                                    Foreground="{DynamicResource Accent}" FontSize="12"
+                                                                    Click="ExtensionLearnMore_Click" />
+                                                            <TextBlock Text="·" Margin="8,0"
+                                                                       Foreground="{DynamicResource TextSecondary}" />
+                                                            <Button Content="Remover" Style="{StaticResource LinkButton}"
+                                                                    FontSize="12" Click="ExtensionRemove_Click" />
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock x:Name="ExtensionsEmptyText" Text="Nenhuma extensão instalada."
+                                               Style="{StaticResource RowHint}" Margin="0,0,0,4" />
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource Card}">

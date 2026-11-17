@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     private readonly ExtensionService _extensions = new();
     private readonly DispatcherTimer _memoryTimer;
     private readonly DispatcherTimer _hibernateTimer;
+    private readonly SettingsSection? _startupSection;
     private string _historyFilter = "";
     private string _bookmarkFilter = "";
     private CoreWebView2Environment? _publicEnv;
@@ -49,12 +50,22 @@ public partial class MainWindow : Window
         Downloads
     }
 
-    public MainWindow(ProfileStore profile, RuleStore rules, ThemeService theme)
+    public static readonly DependencyProperty RailCompactProperty = DependencyProperty.Register(
+        nameof(RailCompact), typeof(bool), typeof(MainWindow), new PropertyMetadata(false));
+
+    public bool RailCompact
+    {
+        get => (bool)GetValue(RailCompactProperty);
+        set => SetValue(RailCompactProperty, value);
+    }
+
+    public MainWindow(ProfileStore profile, RuleStore rules, ThemeService theme, SettingsSection? startupSection = null)
     {
         InitializeComponent();
         _profile = profile;
         _rules = rules;
         _theme = theme;
+        _startupSection = startupSection;
         _shields = new ShieldService(rules, profile, OnBlocked);
         _cosmetics = new CosmeticInjector(rules);
 
@@ -99,6 +110,10 @@ public partial class MainWindow : Window
     {
         await NewTabAsync(NewTabUrl, false);
         FocusAddress(selectAll: false);
+        if (_startupSection is { } section)
+        {
+            _ = Dispatcher.BeginInvoke(new Action(() => OpenSettings(section)));
+        }
     }
 
     private async Task<BrowserTab> NewTabAsync(string url, bool isPrivate)
@@ -642,15 +657,53 @@ public partial class MainWindow : Window
     {
         var vertical = _profile.Settings.VerticalTabs;
         var collapsed = vertical && _profile.Settings.TabRailCollapsed;
+        var railWidth = Math.Clamp(_profile.Settings.TabRailWidth, MinRailWidth, MaxRailWidth);
         TabStrip.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
         NewTabButton.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
         TabRail.Visibility = vertical && !collapsed ? Visibility.Visible : Visibility.Collapsed;
+        RailSplitter.Visibility = TabRail.Visibility;
+        if (TabRail.Visibility == Visibility.Visible)
+        {
+            RailColumn.MinWidth = MinRailWidth;
+            RailColumn.MaxWidth = MaxRailWidth;
+            RailColumn.Width = new GridLength(railWidth);
+            RailSplitterColumn.Width = new GridLength(5);
+        }
+        else
+        {
+            RailColumn.MinWidth = 0;
+            RailColumn.MaxWidth = double.PositiveInfinity;
+            RailColumn.Width = new GridLength(0);
+            RailSplitterColumn.Width = new GridLength(0);
+        }
         TabRailToggle.Visibility = vertical ? Visibility.Visible : Visibility.Collapsed;
         TabRailToggle.Content = collapsed ? "\uE76C" : "\uE76B";
         TabRailToggle.ToolTip = collapsed ? "Mostrar barra de abas" : "Soltar barra de abas";
         TabModeButton.Content = vertical ? "\uE8A0" : "\uE700";
         TabModeButton.ToolTip = vertical ? "Usar abas no topo" : "Usar abas laterais";
         MenuVerticalTabs.IsChecked = vertical;
+        UpdateRailCompactState();
+    }
+
+    private const double MinRailWidth = 64;
+    private const double MaxRailWidth = 420;
+    private const double CompactRailThreshold = 150;
+
+    private void UpdateRailCompactState()
+    {
+        RailCompact = TabRail.Visibility == Visibility.Visible && TabRail.ActualWidth < CompactRailThreshold;
+    }
+
+    private void TabRail_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateRailCompactState();
+
+    private void RailSplitter_DragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        if (TabRail.Visibility != Visibility.Visible) return;
+        var width = Math.Clamp(TabRail.ActualWidth, MinRailWidth, MaxRailWidth);
+        RailColumn.Width = new GridLength(width);
+        _profile.Settings.TabRailWidth = width;
+        _profile.Save();
+        UpdateRailCompactState();
     }
 
     private void OpenSettings(SettingsSection section)
@@ -658,7 +711,8 @@ public partial class MainWindow : Window
         var dialog = new SettingsWindow(_profile, _theme, _rules, _extensions)
         {
             Owner = this,
-            InitialSection = section
+            InitialSection = section,
+            OpenUrl = url => _ = NewTabAsync(url, false)
         };
         if (dialog.ShowDialog() != true) return;
         _theme.Apply(_profile.Settings.Theme);

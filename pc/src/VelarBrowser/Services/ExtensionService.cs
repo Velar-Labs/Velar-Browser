@@ -1,13 +1,27 @@
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Web.WebView2.Core;
 using VelarBrowser.Storage;
 
 namespace VelarBrowser.Services;
 
-public sealed record InstalledExtension(string Id, string Name, bool IsEnabled);
+public sealed record InstalledExtension(
+    string Id,
+    string Name,
+    string Version,
+    string Description,
+    string? IconPath,
+    bool IsEnabled)
+{
+    public string Initial => string.IsNullOrEmpty(Name) ? "?" : Name[..1].ToUpperInvariant();
+
+    public string VersionText => string.IsNullOrWhiteSpace(Version) ? "" : "Versão " + Version;
+
+    public string StoreUrl => "https://chromewebstore.google.com/detail/" + Id;
+}
 
 public sealed partial class ExtensionService
 {
@@ -34,9 +48,140 @@ public sealed partial class ExtensionService
         var profile = _profile ?? throw new InvalidOperationException("O navegador ainda não iniciou.");
         var list = await profile.GetBrowserExtensionsAsync();
         return list
-            .Select(e => new InstalledExtension(e.Id, string.IsNullOrWhiteSpace(e.Name) ? e.Id : e.Name, e.IsEnabled))
+            .Select(e =>
+            {
+                var manifest = ReadManifest(e.Id);
+                var name = string.IsNullOrWhiteSpace(e.Name) ? e.Id : e.Name;
+                return new InstalledExtension(
+                    e.Id,
+                    name,
+                    manifest.Version,
+                    manifest.Description,
+                    manifest.IconPath,
+                    e.IsEnabled);
+            })
             .OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
+    }
+
+    private (string Version, string Description, string? IconPath) ReadManifest(string id)
+    {
+        var sidecar = Path.Combine(Root, "meta-" + id + ".json");
+        if (File.Exists(sidecar))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(sidecar));
+                var root = doc.RootElement;
+                var icon = root.TryGetProperty("iconPath", out var i) ? i.GetString() : null;
+                if (icon is not null && !File.Exists(icon)) icon = null;
+                return (
+                    root.TryGetProperty("version", out var v) ? v.GetString() ?? "" : "",
+                    root.TryGetProperty("description", out var d) ? d.GetString() ?? "" : "",
+                    icon);
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+            {
+                // Fall through to the unpacked folder, when present.
+            }
+        }
+        return ReadFolderManifest(Path.Combine(Root, id));
+    }
+
+    private (string Version, string Description, string? IconPath) ReadFolderManifest(string folder)
+    {
+        var manifestPath = Path.Combine(folder, "manifest.json");
+        if (!File.Exists(manifestPath)) return ("", "", null);
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+            var root = doc.RootElement;
+            var version = root.TryGetProperty("version", out var v) ? v.GetString() ?? "" : "";
+            var description = root.TryGetProperty("description", out var d) ? d.GetString() ?? "" : "";
+            var defaultLocale = root.TryGetProperty("default_locale", out var loc) ? loc.GetString() : null;
+            description = ResolveLocalizedMessage(folder, description, defaultLocale);
+            string? icon = null;
+            if (root.TryGetProperty("icons", out var icons) && icons.ValueKind == JsonValueKind.Object)
+            {
+                var best = icons.EnumerateObject()
+                    .Select(p => (Size: int.TryParse(p.Name, out var size) ? size : 0, File: p.Value.GetString()))
+                    .Where(p => !string.IsNullOrWhiteSpace(p.File))
+                    .OrderByDescending(p => p.Size)
+                    .FirstOrDefault();
+                if (best.File is { } relative)
+                {
+                    var full = Path.GetFullPath(Path.Combine(folder,
+                        relative.Replace('/', Path.DirectorySeparatorChar)));
+                    if (File.Exists(full)) icon = full;
+                }
+            }
+            return (version, description, icon);
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return ("", "", null);
+        }
+    }
+
+    // WebView2 assigns its own profile id for unpacked folders, so the card metadata is
+    // recorded once at install time instead of being looked up by the store id.
+    private void WriteMetaSidecar(string extensionId, string folder)
+    {
+        try
+        {
+            var (version, description, icon) = ReadFolderManifest(folder);
+            string? iconCopy = null;
+            if (icon is not null)
+            {
+                var icons = Path.Combine(Root, "icons");
+                Directory.CreateDirectory(icons);
+                iconCopy = Path.Combine(icons, extensionId + Path.GetExtension(icon));
+                File.Copy(icon, iconCopy, overwrite: true);
+            }
+            var payload = JsonSerializer.Serialize(new
+            {
+                version,
+                description,
+                iconPath = iconCopy
+            });
+            File.WriteAllText(Path.Combine(Root, "meta-" + extensionId + ".json"), payload);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Metadata is cosmetic; the extension stays installed.
+        }
+    }
+
+    // Manifests often carry "__MSG_key__" placeholders resolved from _locales/<locale>/messages.json.
+    private static string ResolveLocalizedMessage(string folder, string value, string? defaultLocale)
+    {
+        if (!value.StartsWith("__MSG_", StringComparison.Ordinal) || !value.EndsWith("__", StringComparison.Ordinal))
+        {
+            return value;
+        }
+        var key = value[6..^2];
+        var locales = new List<string>();
+        if (!string.IsNullOrWhiteSpace(defaultLocale)) locales.Add(defaultLocale);
+        locales.AddRange(new[] { "pt_BR", "pt", "en", "en_US" });
+        foreach (var locale in locales.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var messagesPath = Path.Combine(folder, "_locales", locale, "messages.json");
+            if (!File.Exists(messagesPath)) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(messagesPath));
+                if (doc.RootElement.TryGetProperty(key, out var entry) &&
+                    entry.TryGetProperty("message", out var message))
+                {
+                    return message.GetString() ?? "";
+                }
+            }
+            catch (Exception ex) when (ex is IOException or JsonException)
+            {
+                // Try the next locale.
+            }
+        }
+        return "";
     }
 
     public async Task<string> InstallFromFolderAsync(string folder)
@@ -47,7 +192,32 @@ public sealed partial class ExtensionService
             throw new InvalidOperationException("A pasta escolhida não contém um manifest.json de extensão.");
         }
         var extension = await profile.AddBrowserExtensionAsync(folder);
+        var target = Path.Combine(Root, extension.Id);
+        if (!string.Equals(
+                Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar),
+                Path.GetFullPath(target).TrimEnd(Path.DirectorySeparatorChar),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            try { CopyDirectory(folder, target); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The extension is installed; keeping a local copy only feeds the card details.
+            }
+        }
         return string.IsNullOrWhiteSpace(extension.Name) ? extension.Id : extension.Name;
+    }
+
+    private static void CopyDirectory(string source, string target)
+    {
+        Directory.CreateDirectory(target);
+        foreach (var file in Directory.GetFiles(source))
+        {
+            File.Copy(file, Path.Combine(target, Path.GetFileName(file)), overwrite: true);
+        }
+        foreach (var directory in Directory.GetDirectories(source))
+        {
+            CopyDirectory(directory, Path.Combine(target, Path.GetFileName(directory)));
+        }
     }
 
     public async Task<string> InstallFromWebStoreAsync(string urlOrId)
@@ -66,7 +236,30 @@ public sealed partial class ExtensionService
             throw new InvalidOperationException("O pacote baixado não contém um manifest.json válido.");
         }
         var extension = await profile.AddBrowserExtensionAsync(folder);
-        return string.IsNullOrWhiteSpace(extension.Name) ? id : extension.Name;
+        // WebView2 assigns its own profile id to unpacked folders; keep the cache under that id
+        // so the card can read version, description and icon from the manifest.
+        var loadedFolder = Path.Combine(Root, extension.Id);
+        if (!string.Equals(extension.Id, id, StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                if (!Directory.Exists(loadedFolder)) Directory.Move(folder, loadedFolder);
+                else Directory.Delete(folder, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                try
+                {
+                    CopyDirectory(folder, loadedFolder);
+                    Directory.Delete(folder, recursive: true);
+                }
+                catch (Exception copyEx) when (copyEx is IOException or UnauthorizedAccessException)
+                {
+                    // The extension is installed; the cache only feeds the card details.
+                }
+            }
+        }
+        return string.IsNullOrWhiteSpace(extension.Name) ? extension.Id : extension.Name;
     }
 
     public async Task RemoveAsync(string id)

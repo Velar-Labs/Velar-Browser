@@ -65,7 +65,7 @@
 
         <DataTemplate x:Key="VerticalTabTemplate">
             <Border x:Name="TabRoot" Height="34" Margin="0,0,0,2" Padding="8,0" CornerRadius="8"
-                    MouseLeftButtonDown="TabRoot_MouseLeftButtonDown">
+                    MouseLeftButtonDown="TabRoot_MouseLeftButtonDown" ToolTip="{Binding DisplayTitle}">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Background" Value="Transparent" />
@@ -76,28 +76,89 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter Property="Background" Value="{DynamicResource TabHoverBg}" />
                             </Trigger>
+                            <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
+                                         Value="True">
+                                <Setter Property="Padding" Value="0" />
+                            </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
-                <Grid>
+                <Grid x:Name="TabGrid">
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
+                                             Value="True">
+                                    <Setter Property="HorizontalAlignment" Value="Center" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Border Width="20" Height="20" CornerRadius="6" Background="{DynamicResource AccentSoft}"
+                    <Border CornerRadius="6" Background="{DynamicResource AccentSoft}"
                             VerticalAlignment="Center">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Width" Value="20" />
+                                <Setter Property="Height" Value="20" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                 Value="True">
+                                        <Setter Property="Width" Value="28" />
+                                        <Setter Property="Height" Value="28" />
+                                        <Setter Property="CornerRadius" Value="9" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
                         <TextBlock Text="{Binding Initial}" Foreground="{DynamicResource AccentText}"
-                                   FontSize="10" FontWeight="SemiBold"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                   FontWeight="SemiBold"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="FontSize" Value="10" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                     Value="True">
+                                            <Setter Property="FontSize" Value="13" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </Border>
                     <TextBlock Grid.Column="1" Margin="8,0,4,0" Text="{Binding DisplayTitle}"
                                FontSize="12" VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis" />
+                               TextTrimming="CharacterEllipsis">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                 Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                     <Button Grid.Column="2" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets"
-                            FontSize="9" Width="20" Height="20" Padding="0"
-                            Style="{StaticResource IconButton}" Tag="{Binding}"
-                            Click="TabClose_Click" ToolTip="Fechar aba" />
+                            FontSize="9" Width="20" Height="20" Padding="0" Tag="{Binding}"
+                            Click="TabClose_Click" ToolTip="Fechar aba">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                 Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                 </Grid>
             </Border>
         </DataTemplate>
@@ -295,15 +356,26 @@
 
             <Grid Grid.Row="2">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition x:Name="RailColumn" Width="228" />
+                    <ColumnDefinition x:Name="RailSplitterColumn" Width="5" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Border x:Name="TabRail" Grid.Column="0" Width="228"
+                <Border x:Name="TabRail" Grid.Column="0"
                         Background="{DynamicResource ChromeBg}" BorderBrush="{DynamicResource Border}"
-                        BorderThickness="0,0,1,0">
-                    <Grid Margin="6,8,6,8">
+                        BorderThickness="0,0,1,0" SizeChanged="TabRail_SizeChanged">
+                    <Grid x:Name="RailBody" Margin="6,8,6,8">
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                 Value="True">
+                                        <Setter Property="Margin" Value="4,8,4,8" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
@@ -316,11 +388,34 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Abas" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                       Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                         Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <Button Grid.Column="1" x:Name="PinRailButton" Content="&#xE840;"
                                     FontFamily="Segoe MDL2 Assets" FontSize="11" Width="24" Height="24"
-                                    Padding="0" Style="{StaticResource IconButton}"
-                                    Click="TabRailToggle_Click" ToolTip="Soltar a barra de abas" />
+                                    Padding="0"
+                                    Click="TabRailToggle_Click" ToolTip="Soltar a barra de abas"
+                                    HorizontalAlignment="Center">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                         Value="True">
+                                                <Setter Property="HorizontalAlignment" Value="Center" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
                         </Grid>
 
                         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
@@ -335,18 +430,39 @@
                             </ItemsControl>
                         </ScrollViewer>
 
-                        <Button Grid.Row="2" Margin="0,8,0,0" Height="32" Content="+  Nova aba"
-                                HorizontalContentAlignment="Left" Padding="10,0"
+                        <Button Grid.Row="2" Margin="0,8,0,0" Height="32"
                                 Background="{DynamicResource InputBg}"
-                                Style="{StaticResource IconButton}"
-                                Click="NewTab_Click" ToolTip="Nova aba (Ctrl+T)" />
+                                Click="NewTab_Click" ToolTip="Nova aba (Ctrl+T)">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                                    <Setter Property="Content" Value="+  Nova aba" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Left" />
+                                    <Setter Property="Padding" Value="10,0" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                     Value="True">
+                                            <Setter Property="Content" Value="+" />
+                                            <Setter Property="HorizontalContentAlignment" Value="Center" />
+                                            <Setter Property="Padding" Value="0" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
                     </Grid>
                 </Border>
 
-                <Grid x:Name="WebHost" Grid.Column="1" Background="{DynamicResource WindowBg}"
+                <GridSplitter x:Name="RailSplitter" Grid.Column="1" Width="5"
+                              HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                              Background="Transparent" ShowsPreview="False"
+                              ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                              Cursor="SizeWE" ToolTip="Arraste para ajustar a largura das abas"
+                              DragCompleted="RailSplitter_DragCompleted" />
+
+                <Grid x:Name="WebHost" Grid.Column="2" Background="{DynamicResource WindowBg}"
                       ClipToBounds="True" />
 
-                <Border x:Name="PanelHost" Grid.Column="2" Width="390"
+                <Border x:Name="PanelHost" Grid.Column="3" Width="390"
                         Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource Border}"
                         BorderThickness="1,0,0,0" Visibility="Collapsed">
                     <Grid>
