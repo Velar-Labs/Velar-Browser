@@ -37,6 +37,7 @@ class SettingsActivity : AppCompatActivity() {
         AppCompatDelegate.setDefaultNightMode(Prefs.themeMode(this))
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
+        applySystemBarInsets()
         prefs = Prefs.get(this)
         db = BrowserDatabase(this)
         setupTheme()

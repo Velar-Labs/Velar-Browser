@@ -88,9 +88,25 @@ public sealed class ProfileStore
         }
     }
 
+    public bool AddBookmarkIfMissing(string url, string title)
+    {
+        lock (_gate)
+        {
+            if (Bookmarks.Any(b => string.Equals(b.Url, url, StringComparison.OrdinalIgnoreCase))) return false;
+            Bookmarks.Insert(0, new Bookmark { Url = url, Title = title });
+            return true;
+        }
+    }
+
     public void RemoveBookmark(Guid id)
     {
         lock (_gate) Bookmarks.RemoveAll(b => b.Id == id);
+        Save();
+    }
+
+    public void ClearBookmarks()
+    {
+        lock (_gate) Bookmarks.Clear();
         Save();
     }
 

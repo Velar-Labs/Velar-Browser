@@ -14,8 +14,17 @@
     --accent-soft: #d8f3ea;
     --border: #dce3e6;
   }
+  :root[data-theme="dark"] {
+    --bg: #151a19;
+    --card: #1e2625;
+    --text: #eef4f2;
+    --muted: #b2c0bc;
+    --accent: #2dd4a7;
+    --accent-soft: #1d3b33;
+    --border: #303b38;
+  }
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme="light"]) {
       --bg: #151a19;
       --card: #1e2625;
       --text: #eef4f2;
@@ -34,14 +43,16 @@
     font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     padding: 32px 20px;
   }
-  main { width: min(640px, 100%); text-align: center; }
+  main { width: min(680px, 100%); text-align: center; }
   .logo {
-    width: 64px; height: 64px; margin: 0 auto 14px;
-    border-radius: 18px; background: var(--accent);
+    width: 68px; height: 68px; margin: 0 auto 14px;
+    border-radius: 20px; overflow: hidden;
     display: flex; align-items: center; justify-content: center;
-    color: #fff; font-size: 30px; font-weight: 700;
-    box-shadow: 0 10px 30px rgba(14, 159, 124, .28);
+    background: var(--accent); color: #fff;
+    font-size: 30px; font-weight: 700;
+    box-shadow: 0 12px 34px rgba(14, 159, 124, .30);
   }
+  .logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
   h1 { margin: 0 0 4px; font-size: 26px; font-weight: 650; letter-spacing: -.4px; }
   p.tag { margin: 0 0 26px; color: var(--muted); font-size: 13px; }
   form {
@@ -60,9 +71,14 @@
     padding: 0 20px; cursor: pointer;
   }
   button:active { transform: translateY(1px); }
+  h2 {
+    margin: 30px 0 12px; font-size: 12px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
+    text-align: left; padding-left: 4px;
+  }
   .shortcuts {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
-    gap: 10px; margin-top: 30px;
+    gap: 10px;
   }
   .shortcut {
     display: flex; flex-direction: column; align-items: center; gap: 8px;
@@ -77,7 +93,10 @@
     background: var(--accent-soft); color: var(--accent);
     font-weight: 700; font-size: 15px;
   }
-  .shortcut span { font-size: 12px; color: var(--muted); }
+  .shortcut span {
+    font-size: 12px; color: var(--muted); max-width: 100%;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
   footer {
     margin-top: 34px; font-size: 12px; color: var(--muted);
     display: flex; align-items: center; justify-content: center; gap: 8px;
@@ -90,31 +109,99 @@
 </head>
 <body>
 <main>
-  <div class="logo">V</div>
+  <div class="logo" id="logoBox"><span>V</span></div>
   <h1>Velar Browser</h1>
   <p class="tag">Leve, rápido e com escudo de privacidade.</p>
 
-  <form action="https://www.google.com/search" method="get" autocomplete="off">
+  <form id="searchForm" action="https://www.google.com/search" method="get" autocomplete="off">
     <input type="search" name="q" id="q" placeholder="Pesquisar na web" autofocus>
     <button type="submit">Buscar</button>
   </form>
 
-  <div class="shortcuts">
-    <a class="shortcut" href="https://www.google.com"><div class="dot">G</div><span>Google</span></a>
-    <a class="shortcut" href="https://www.youtube.com"><div class="dot">Y</div><span>YouTube</span></a>
-    <a class="shortcut" href="https://pt.wikipedia.org"><div class="dot">W</div><span>Wikipedia</span></a>
-    <a class="shortcut" href="https://github.com"><div class="dot">H</div><span>GitHub</span></a>
-    <a class="shortcut" href="https://duckduckgo.com"><div class="dot">D</div><span>DuckDuckGo</span></a>
-    <a class="shortcut" href="https://www.reddit.com"><div class="dot">R</div><span>Reddit</span></a>
-  </div>
+  <h2 id="sitesTitle">Acesso rápido</h2>
+  <div class="shortcuts" id="sites"></div>
 
   <footer><span class="shield"></span> Escudo de privacidade ativo · sem telemetria</footer>
 </main>
 <script>
-  document.querySelector('form').addEventListener('submit', function (event) {
-    var value = document.getElementById('q').value.trim();
+  var DEFAULT_SITES = [
+    { title: "Google", url: "https://www.google.com" },
+    { title: "YouTube", url: "https://www.youtube.com" },
+    { title: "Wikipedia", url: "https://pt.wikipedia.org" },
+    { title: "GitHub", url: "https://github.com" },
+    { title: "DuckDuckGo", url: "https://duckduckgo.com" },
+    { title: "Reddit", url: "https://www.reddit.com" }
+  ];
+
+  var logoTried = false;
+  function ensureLogo() {
+    if (logoTried) return;
+    logoTried = true;
+    var img = document.createElement("img");
+    img.alt = "Velar";
+    img.onerror = function () { img.remove(); };
+    img.src = "logo.png";
+    document.getElementById("logoBox").appendChild(img);
+  }
+
+  function setSiteGrid(sites) {
+    var list = (sites && sites.length) ? sites : DEFAULT_SITES;
+    var host = document.getElementById("sites");
+    document.getElementById("sitesTitle").textContent =
+      (sites && sites.length) ? "Seus favoritos" : "Acesso rápido";
+    host.innerHTML = "";
+    list.slice(0, 12).forEach(function (site) {
+      var a = document.createElement("a");
+      a.className = "shortcut";
+      a.href = site.url;
+      a.title = site.title + "\n" + site.url;
+      var dot = document.createElement("div");
+      dot.className = "dot";
+      dot.textContent = (site.title || site.url).trim().charAt(0).toUpperCase();
+      var label = document.createElement("span");
+      label.textContent = site.title || site.url;
+      a.appendChild(dot);
+      a.appendChild(label);
+      host.appendChild(a);
+    });
+  }
+
+  function setSearch(template) {
+    if (!template) return;
+    var parts = template.split("?");
+    var action = parts[0];
+    var param = "q";
+    if (parts[1]) {
+      var first = parts[1].split("&")[0].split("=")[0];
+      if (first) param = first;
+    }
+    var form = document.getElementById("searchForm");
+    form.action = action;
+    document.getElementById("q").name = param;
+  }
+
+  window.velarApply = function (config) {
+    config = config || {};
+    if (config.theme) document.documentElement.dataset.theme = config.theme;
+    setSearch(config.searchTemplate);
+    setSiteGrid(config.sites);
+    ensureLogo();
+  };
+
+  var initial = window.__VELAR__ || null;
+  if (initial) window.velarApply(initial);
+  else { ensureLogo(); setSiteGrid(null); }
+
+  document.getElementById("searchForm").addEventListener("submit", function (event) {
+    var value = document.getElementById("q").value.trim();
     if (!value) event.preventDefault();
   });
+
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.addEventListener("message", function (event) {
+      if (event.data && event.data.type === "velar-config") window.velarApply(event.data.config);
+    });
+  }
 </script>
 </body>
 </html>

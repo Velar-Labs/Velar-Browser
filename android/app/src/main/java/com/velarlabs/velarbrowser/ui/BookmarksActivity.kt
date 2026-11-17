@@ -28,6 +28,7 @@ class BookmarksActivity : AppCompatActivity() {
         AppCompatDelegate.setDefaultNightMode(Prefs.themeMode(this))
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_list)
+        applySystemBarInsets()
         db = BrowserDatabase(this)
 
         val list = findViewById<ListView>(R.id.list)

@@ -13,12 +13,15 @@ public sealed class ThemeService : IDisposable
     public ThemeService(Application app) => _app = app;
 
     public ThemeMode Current { get; private set; } = ThemeMode.System;
+    public ThemeMode EffectiveMode { get; private set; } = ThemeMode.System;
+    public bool IsDark => EffectiveMode == ThemeMode.Dark;
     public event EventHandler? Changed;
 
     public void Apply(ThemeMode mode)
     {
         Current = mode;
-        Swap(Effective(mode) == ThemeMode.Dark ? "Themes/Dark.xaml" : "Themes/Light.xaml");
+        EffectiveMode = Effective(mode);
+        Swap(EffectiveMode == ThemeMode.Dark ? "Themes/Dark.xaml" : "Themes/Light.xaml");
         if (!_watching)
         {
             SystemEvents.UserPreferenceChanged += OnSystemPreferenceChanged;

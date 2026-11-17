@@ -38,7 +38,11 @@ public sealed class BrowserTab : INotifyPropertyChanged
         get => _title;
         set
         {
-            if (Set(ref _title, value)) OnPropertyChanged(nameof(DisplayTitle));
+            if (Set(ref _title, value))
+            {
+                OnPropertyChanged(nameof(DisplayTitle));
+                OnPropertyChanged(nameof(Initial));
+            }
         }
     }
 
@@ -84,6 +88,7 @@ public sealed class BrowserTab : INotifyPropertyChanged
 
     public string HostKey => UrlResolver.HostKey(Url);
     public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? HostKey : Title;
+    public string Initial => string.IsNullOrEmpty(DisplayTitle) ? "•" : DisplayTitle[..1].ToUpperInvariant();
     public string DisplayUrl => Url ?? "";
     public bool HasFavicon => Favicon != null;
 

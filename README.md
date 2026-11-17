@@ -21,9 +21,18 @@ vez de embarcar um Chromium completo.
   genérica e por domínio, contador por aba e total, liga/desliga por site,
   recarregar ao alternar.
 - Histórico, favoritos e downloads com progresso e cancelamento.
+- Abas laterais no estilo Brave, com barra "presa" ou "solta" (recolhida) e
+  alternância para abas no topo (`Ctrl+Shift+E`).
 - Aba privada com perfil WebView2 temporário e isolado.
 - Hibernação de abas inativas (nunca, 5, 15, 30 ou 60 minutos) para reduzir RAM.
-- Atalhos: `Ctrl+T`, `Ctrl+W`, `Ctrl+L`, `Ctrl+R`, `F5`, `Ctrl+D`, `Ctrl+Tab`.
+- Configurações em seções (Aparência, Abas, Busca, Escudo, Favoritos,
+  Extensões, Dados, Sobre) com tema claro/escuro/sistema.
+- Importação de favoritos de outros navegadores (Chrome, Edge, Brave, Firefox)
+  a partir do perfil detectado ou de um arquivo HTML exportado.
+- Extensões do Chromium: instalação pela Chrome Web Store (ID da extensão) ou
+  por pasta descompactada, com ativar/desativar e remover.
+- Atalhos: `Ctrl+T`, `Ctrl+W`, `Ctrl+L`, `Ctrl+R`, `F5`, `Ctrl+D`, `Ctrl+Tab`,
+  `Ctrl+Shift+E`, `Ctrl+,`.
 
 ### Android (`android/`)
 
@@ -34,13 +43,19 @@ vez de embarcar um Chromium completo.
 - Velar Shields com as mesmas listas, contador, painel com escudo por site.
 - Histórico, favoritos (SQLite), downloads via DownloadManager, abas privadas e
   hibernação de abas.
-- Tema claro/escuro/sistema e página de erro amigável com "tentar novamente".
+- Tema claro/escuro/sistema aplicado também à página de nova aba, com página
+  de erro amigável e "tentar novamente".
+- Menu com acesso direto aos downloads do sistema (DownloadManager).
+- Layout com insets do sistema (Android 15/16 edge-to-edge): faixa de abas e
+  barras sempre acessíveis abaixo da barra de status.
 
 ## O que não faz parte da v1
 
-VPN, carteira/BAT, recompensas, Leo AI, Tor, sincronização entre dispositivos,
-notícias/playlists e loja de extensões. O Velar não é um fork do Chromium;
-recursos que exigem patches no motor ou serviços externos ficam fora do escopo.
+VPN, carteira/BAT, recompensas, Leo AI, Tor, sincronização entre dispositivos e
+notícias/playlists. O Velar não é um fork do Chromium; extensões funcionam apenas
+no Windows (WebView2) e dependem do suporte do motor — no Android o WebView não
+carrega extensões. Recursos que exigem patches no motor ou serviços externos
+ficam fora do escopo.
 
 ## Artefatos
 
@@ -120,8 +135,10 @@ externo. Para outra máquina, defina essas propriedades manualmente.
 - Windows: 24 testes unitários .NET (`dotnet test`) e smoke test com WebView2
   real (`VelarBrowser.exe --smoke <url> <dir> --pack <dir>`), que grava
   `smoke.json` e `smoke.png`.
-- Android: 17 testes JVM (`UrlResolver`, `RulesMatcher`, `TabManager`) e build de
-  release assinado verificado com `apksigner`/`aapt`.
+- Android: 17 testes JVM (`UrlResolver`, `RulesMatcher`, `TabManager`), build de
+  release assinado verificado com `apksigner`/`aapt` e testes manuais em emulador
+  Pixel 5 (API 35): navegação, abas (criar/trocar/fechar), escudo com contador e
+  painel, histórico, favoritos, download de PDF via DownloadManager e temas.
 - O bloqueio de rede foi verificado no WebView2 com uma página de teste
   (`tests/pages/ad-test.html`) e pacote de fixture.
 
@@ -140,8 +157,10 @@ externo. Para outra máquina, defina essas propriedades manualmente.
 - Android: não há restauração de abas após o processo ser encerrado.
 - Android: em API 26–28 sem permissão de armazenamento, downloads usam a pasta
   privada do app em vez de `Downloads`.
-- Android não foi executado em dispositivo/emulador nesta máquina (nenhum adb
-  conectado): o APK foi compilado, assinado e validado estaticamente.
+- Extensões: dependem do suporte do WebView2 (Edge) e não estão disponíveis no
+  Android, cujo WebView não carrega extensões.
+- Android: validado em emulador Pixel 5 (API 35) — abas, escudo, histórico,
+  favoritos, downloads, configurações e temas — mas não em aparelho físico.
 - A medição de RAM com 3 abas (metas de 350 MB/250 MB) não foi automatizada;
   o smoke do Windows registra a memória de uma aba.
 - PC: o executável single-file depende das pastas `Assets` e `Filters` ao lado;

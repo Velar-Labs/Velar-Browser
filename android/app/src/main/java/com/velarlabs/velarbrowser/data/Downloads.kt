@@ -23,7 +23,7 @@ object Downloads {
             Toast.makeText(context, "Download não suportado", Toast.LENGTH_SHORT).show()
             return false
         }
-        val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+        val fileName = resolveFileName(url, contentDisposition, mimeType)
         return try {
             val request = DownloadManager.Request(Uri.parse(url))
             request.setMimeType(mimeType)
@@ -61,5 +61,16 @@ object Downloads {
             ).show()
             false
         }
+    }
+
+    private fun resolveFileName(url: String, contentDisposition: String?, mimeType: String?): String {
+        val fromHeader = contentDisposition?.let {
+            Regex("filename=\"?([^\";]+)\"?", RegexOption.IGNORE_CASE)
+                .find(it)?.groupValues?.getOrNull(1)
+        }
+        if (!fromHeader.isNullOrBlank()) return fromHeader
+        val pathName = Uri.parse(url).lastPathSegment
+        if (!pathName.isNullOrBlank() && pathName.contains('.')) return pathName
+        return URLUtil.guessFileName(url, contentDisposition, mimeType)
     }
 }

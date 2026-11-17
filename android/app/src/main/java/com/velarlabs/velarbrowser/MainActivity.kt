@@ -53,6 +53,7 @@ import com.velarlabs.velarbrowser.shield.ShieldController
 import com.velarlabs.velarbrowser.ui.BookmarksActivity
 import com.velarlabs.velarbrowser.ui.HistoryActivity
 import com.velarlabs.velarbrowser.ui.SettingsActivity
+import com.velarlabs.velarbrowser.ui.applySystemBarInsets
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -98,6 +99,7 @@ class MainActivity : AppCompatActivity() {
         AppCompatDelegate.setDefaultNightMode(Prefs.themeMode(this))
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        applySystemBarInsets()
         bindViews()
         db = BrowserDatabase(this)
         shield = ShieldController(db, prefs)
@@ -411,6 +413,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun injectNewTabConfig(view: WebView) {
         val template = CosmeticInjector.quote(Prefs.searchTemplate(this))
+        val theme = Prefs.themeValue(this)
+        val themeJs = if (theme == "dark" || theme == "light") {
+            "document.documentElement.dataset.theme='$theme';"
+        } else {
+            ""
+        }
         val sites = JSONArray()
         for (bookmark in db.listBookmarks(null, 6)) {
             sites.put(
@@ -420,7 +428,8 @@ class MainActivity : AppCompatActivity() {
             )
         }
         view.evaluateJavascript(
-            "window.VELAR_SEARCH_TEMPLATE=$template;" +
+            themeJs +
+                "window.VELAR_SEARCH_TEMPLATE=$template;" +
                 "window.VELAR_TOP_SITES=$sites;" +
                 "if(window.velarRenderSites)window.velarRenderSites();",
             null
@@ -512,7 +521,8 @@ class MainActivity : AppCompatActivity() {
         )
         popup.menu.add(0, 4, 3, getString(R.string.history))
         popup.menu.add(0, 5, 4, getString(R.string.bookmarks))
-        popup.menu.add(0, 6, 5, getString(R.string.settings))
+        popup.menu.add(0, 7, 5, getString(R.string.downloads))
+        popup.menu.add(0, 6, 6, getString(R.string.settings))
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> openTab(NEWTAB_URL, false)
@@ -521,10 +531,19 @@ class MainActivity : AppCompatActivity() {
                 4 -> historyLauncher.launch(Intent(this, HistoryActivity::class.java))
                 5 -> bookmarksLauncher.launch(Intent(this, BookmarksActivity::class.java))
                 6 -> startActivity(Intent(this, SettingsActivity::class.java))
+                7 -> openSystemDownloads()
             }
             true
         }
         popup.show()
+    }
+
+    private fun openSystemDownloads() {
+        try {
+            startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))
+        } catch (t: Throwable) {
+            Toast.makeText(this, "Downloads abrem pelo app Arquivos", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun toggleBookmark() {

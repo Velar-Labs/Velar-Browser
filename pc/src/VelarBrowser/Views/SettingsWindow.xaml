@@ -2,91 +2,427 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Configurações do Velar"
-        Width="480" SizeToContent="Height" ResizeMode="NoResize"
+        Width="960" Height="680" MinWidth="840" MinHeight="560"
         WindowStartupLocation="CenterOwner"
+        WindowStyle="None"
         Background="{DynamicResource WindowBg}"
         Foreground="{DynamicResource TextPrimary}"
         FontFamily="Segoe UI Variable Text, Segoe UI"
-        FontSize="13">
-    <Grid Margin="24">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+        FontSize="13"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" />
+    </WindowChrome.WindowChrome>
 
-        <TextBlock Text="Configurações" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,4" />
-        <TextBlock Grid.Row="1" Text="Tudo fica salvo apenas neste computador."
-                   Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,0,0,18" />
+    <Window.Resources>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource PanelBg}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="16" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+        </Style>
+        <Style x:Key="PageTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="22" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,4" />
+        </Style>
+        <Style x:Key="PageHint" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,0,0,18" />
+        </Style>
+        <Style x:Key="RowTitle" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,2" />
+        </Style>
+        <Style x:Key="RowHint" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="ActionButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="Background" Value="{DynamicResource InputBg}" />
+            <Setter Property="Padding" Value="12,7" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style x:Key="PrimaryButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource Accent}" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Padding" Value="16,8" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.9" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.8" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="NavGlyph" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Width" Value="26" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </Window.Resources>
 
-        <Grid Grid.Row="2" Margin="0,0,0,14">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="220" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="Aparência" FontWeight="SemiBold" />
-                <TextBlock Text="Claro, escuro ou seguindo o Windows" FontSize="11"
-                           Foreground="{DynamicResource TextSecondary}" />
-            </StackPanel>
-            <ComboBox x:Name="ThemeBox" Grid.Column="1" SelectedIndex="0">
-                <ComboBoxItem Content="Seguir o sistema" />
-                <ComboBoxItem Content="Claro" />
-                <ComboBoxItem Content="Escuro" />
-            </ComboBox>
+    <Border BorderBrush="{DynamicResource Border}" BorderThickness="1" Background="{DynamicResource WindowBg}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="52" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="64" />
+            </Grid.RowDefinitions>
+
+            <Border Background="{DynamicResource ChromeBg}" BorderBrush="{DynamicResource Border}"
+                    BorderThickness="0,0,0,1" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <Grid Margin="18,0,8,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Configurações" FontSize="15" FontWeight="SemiBold"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets"
+                            Style="{StaticResource WindowButton}" Click="CloseButton_Click" ToolTip="Fechar" />
+                </Grid>
+            </Border>
+
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="222" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Background="{DynamicResource ChromeBg}" BorderBrush="{DynamicResource Border}"
+                        BorderThickness="0,0,1,0">
+                    <ListBox x:Name="NavList" Margin="10,12" Background="Transparent" BorderThickness="0"
+                             ItemContainerStyle="{StaticResource SettingsNavItem}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             SelectionChanged="NavList_SelectionChanged">
+                        <ListBoxItem>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE790;" Style="{StaticResource NavGlyph}" />
+                                <TextBlock Text="Aparência" />
+                            </StackPanel>
+                        </ListBoxItem>
+                        <ListBoxItem>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE7C4;" Style="{StaticResource NavGlyph}" />
+                                <TextBlock Text="Abas" />
+                            </StackPanel>
+                        </ListBoxItem>
+                        <ListBoxItem>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE721;" Style="{StaticResource NavGlyph}" />
+                                <TextBlock Text="Pesquisa" />
+                            </StackPanel>
+                        </ListBoxItem>
+                        <ListBoxItem>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE72E;" Style="{StaticResource NavGlyph}" />
+                                <TextBlock Text="Escudo" />
+                            </StackPanel>
+                        </ListBoxItem>
+                        <ListBoxItem>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE734;" Style="{StaticResource NavGlyph}" />
+                                <TextBlock Text="Favoritos" />
+                            </StackPanel>
+                        </ListBoxItem>
+                        <ListBoxItem>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE8F1;" Style="{StaticResource NavGlyph}" />
+                                <TextBlock Text="Extensões" />
+                            </StackPanel>
+                        </ListBoxItem>
+                        <ListBoxItem>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE74D;" Style="{StaticResource NavGlyph}" />
+                                <TextBlock Text="Dados" />
+                            </StackPanel>
+                        </ListBoxItem>
+                        <ListBoxItem>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE946;" Style="{StaticResource NavGlyph}" />
+                                <TextBlock Text="Sobre" />
+                            </StackPanel>
+                        </ListBoxItem>
+                    </ListBox>
+                </Border>
+
+                <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="28,24,28,12">
+                    <Grid>
+                        <StackPanel x:Name="PageAppearance">
+                            <TextBlock Text="Aparência" Style="{StaticResource PageTitle}" />
+                            <TextBlock Style="{StaticResource PageHint}"
+                                       Text="Escolha como o Velar se parece. Tudo fica salvo só neste computador." />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Tema" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Claro, escuro ou seguindo o Windows." Style="{StaticResource RowHint}"
+                                               Margin="0,0,0,12" />
+                                    <Border Background="{DynamicResource InputBg}" CornerRadius="9" Padding="2"
+                                            HorizontalAlignment="Left">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="ThemeSystem" GroupName="Theme" Style="{StaticResource SegmentOption}"
+                                                         Content="Seguir o sistema" />
+                                            <RadioButton x:Name="ThemeLight" GroupName="Theme" Style="{StaticResource SegmentOption}"
+                                                         Content="Claro" />
+                                            <RadioButton x:Name="ThemeDark" GroupName="Theme" Style="{StaticResource SegmentOption}"
+                                                         Content="Escuro" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Página inicial" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="A nova aba mostra seus favoritos e o campo de pesquisa."
+                                               Style="{StaticResource RowHint}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="PageTabs" Visibility="Collapsed">
+                            <TextBlock Text="Abas" Style="{StaticResource PageTitle}" />
+                            <TextBlock Style="{StaticResource PageHint}"
+                                       Text="Abas laterais deixam a navegação mais próxima do Brave e liberam espaço vertical para o site." />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <CheckBox x:Name="VerticalTabsBox" Content="Usar abas laterais" Margin="0,0,0,6" />
+                                    <TextBlock Text="Também disponível no menu do navegador e com Ctrl+Shift+E."
+                                               Style="{StaticResource RowHint}" Margin="26,0,0,14" />
+                                    <CheckBox x:Name="RailCollapsedBox" Content="Deixar a barra de abas solta (recolhida)" />
+                                    <TextBlock Text="A barra some e volta pelo botão de abas na barra de ferramentas."
+                                               Style="{StaticResource RowHint}" Margin="26,0,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Suspender abas inativas" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Libera RAM descarregando o WebView2 de abas ociosas."
+                                               Style="{StaticResource RowHint}" Margin="0,0,0,12" />
+                                    <Border Background="{DynamicResource InputBg}" CornerRadius="9" Padding="2"
+                                            HorizontalAlignment="Left">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="HibernateNever" GroupName="Hibernate" Style="{StaticResource SegmentOption}"
+                                                         Content="Nunca" />
+                                            <RadioButton x:Name="Hibernate5" GroupName="Hibernate" Style="{StaticResource SegmentOption}"
+                                                         Content="5 min" />
+                                            <RadioButton x:Name="Hibernate15" GroupName="Hibernate" Style="{StaticResource SegmentOption}"
+                                                         Content="15 min" />
+                                            <RadioButton x:Name="Hibernate30" GroupName="Hibernate" Style="{StaticResource SegmentOption}"
+                                                         Content="30 min" />
+                                            <RadioButton x:Name="Hibernate60" GroupName="Hibernate" Style="{StaticResource SegmentOption}"
+                                                         Content="60 min" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="PageSearch" Visibility="Collapsed">
+                            <TextBlock Text="Pesquisa" Style="{StaticResource PageTitle}" />
+                            <TextBlock Style="{StaticResource PageHint}"
+                                       Text="Usado quando o texto digitado na barra de endereço não é um site." />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Mecanismo de busca" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Google, DuckDuckGo ou Bing." Style="{StaticResource RowHint}"
+                                               Margin="0,0,0,12" />
+                                    <Border Background="{DynamicResource InputBg}" CornerRadius="9" Padding="2"
+                                            HorizontalAlignment="Left">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="SearchGoogle" GroupName="Search" Style="{StaticResource SegmentOption}"
+                                                         Content="Google" />
+                                            <RadioButton x:Name="SearchDuck" GroupName="Search" Style="{StaticResource SegmentOption}"
+                                                         Content="DuckDuckGo" />
+                                            <RadioButton x:Name="SearchBing" GroupName="Search" Style="{StaticResource SegmentOption}"
+                                                         Content="Bing" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="PageShield" Visibility="Collapsed">
+                            <TextBlock Text="Escudo" Style="{StaticResource PageTitle}" />
+                            <TextBlock Style="{StaticResource PageHint}"
+                                       Text="Bloqueio de anúncios e rastreadores por rede e por filtros cosméticos, no estilo do AdGuard." />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <CheckBox x:Name="ShieldBox" Content="Escudo de privacidade ativado por padrão"
+                                              Margin="0,0,0,10" />
+                                    <CheckBox x:Name="HttpsBox" Content="Tentar HTTPS primeiro" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Proteção atual" Style="{StaticResource RowTitle}" Margin="0,0,0,8" />
+                                    <TextBlock x:Name="ShieldStatsText" Style="{StaticResource RowHint}" Margin="0,0,0,4" />
+                                    <TextBlock x:Name="ShieldFiltersText" Style="{StaticResource RowHint}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="PageBookmarks" Visibility="Collapsed">
+                            <TextBlock Text="Favoritos" Style="{StaticResource PageTitle}" />
+                            <TextBlock Style="{StaticResource PageHint}"
+                                       Text="Seus favoritos aparecem na nova aba. Importe de outro navegador sem perder nada." />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock x:Name="BookmarksCountText" Style="{StaticResource RowTitle}" Margin="0,0,0,10" />
+                                    <TextBlock Text="Importar de um navegador instalado" Style="{StaticResource RowTitle}"
+                                               Margin="0,0,0,8" />
+                                    <StackPanel x:Name="ImportSourcesPanel" />
+                                    <Button x:Name="ImportHtmlButton" Content="Importar de arquivo HTML…"
+                                            Style="{StaticResource ActionButton}" HorizontalAlignment="Left"
+                                            Margin="0,10,0,0" Click="ImportHtml_Click" />
+                                    <TextBlock x:Name="ImportStatusText" Style="{StaticResource RowHint}"
+                                               Margin="0,12,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="PageExtensions" Visibility="Collapsed">
+                            <TextBlock Text="Extensões" Style="{StaticResource PageTitle}" />
+                            <TextBlock Style="{StaticResource PageHint}"
+                                       Text="O Velar usa o motor WebView2 do Windows. Muitas extensões do Chrome funcionam, mas APIs exclusivas do Chrome (carteira, sincronização, algumas VPNs) não existem aqui." />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Instaladas" Style="{StaticResource RowTitle}" Margin="0,0,0,8" />
+                                    <ListBox x:Name="ExtensionsList" Height="170" Background="Transparent"
+                                             BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,3">
+                                                    <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding Id}" FontSize="10"
+                                                               Foreground="{DynamicResource TextSecondary}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <TextBlock x:Name="ExtensionsEmptyText" Text="Nenhuma extensão instalada."
+                                               Style="{StaticResource RowHint}" Margin="0,0,0,8" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                        <Button x:Name="ExtensionToggleButton" Content="Ativar/Desativar"
+                                                Style="{StaticResource ActionButton}" Margin="0,0,8,0"
+                                                Click="ExtensionToggle_Click" />
+                                        <Button x:Name="ExtensionRemoveButton" Content="Remover"
+                                                Style="{StaticResource ActionButton}" Margin="0,0,8,0"
+                                                Click="ExtensionRemove_Click" />
+                                        <Button x:Name="ExtensionRefreshButton" Content="Atualizar"
+                                                Style="{StaticResource ActionButton}"
+                                                Click="ExtensionRefresh_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Instalar da Chrome Web Store" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Cole o link da extensão (ex.: …/detail/ublock-origin/…). O Velar baixa o pacote oficial e carrega no perfil."
+                                               Style="{StaticResource RowHint}" Margin="0,2,0,10" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="StoreUrlBox" Margin="0,0,8,0"
+                                                 ToolTip="Link ou ID de 32 letras da extensão" />
+                                        <Button x:Name="InstallStoreButton" Grid.Column="1" Content="Instalar"
+                                                Style="{StaticResource PrimaryButton}" Click="InstallStore_Click" />
+                                    </Grid>
+                                    <Button x:Name="InstallFolderButton" Content="Adicionar extensão de uma pasta…"
+                                            Style="{StaticResource ActionButton}" HorizontalAlignment="Left"
+                                            Margin="0,10,0,0" Click="InstallFolder_Click" />
+                                    <TextBlock x:Name="ExtensionsStatusText" Style="{StaticResource RowHint}"
+                                               Margin="0,12,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="PageData" Visibility="Collapsed">
+                            <TextBlock Text="Dados" Style="{StaticResource PageTitle}" />
+                            <TextBlock Style="{StaticResource PageHint}"
+                                       Text="Nada sai deste computador. Use os botões abaixo para apagar o que quiser." />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock x:Name="DataHistoryCount" Style="{StaticResource RowTitle}" Margin="0,0,0,8" />
+                                    <Button x:Name="ClearHistoryButton" Content="Limpar histórico"
+                                            Style="{StaticResource ActionButton}" HorizontalAlignment="Left"
+                                            Click="ClearHistory_Click" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock x:Name="DataBookmarksCount" Style="{StaticResource RowTitle}" Margin="0,0,0,8" />
+                                    <Button x:Name="ClearBookmarksButton" Content="Limpar favoritos"
+                                            Style="{StaticResource ActionButton}" HorizontalAlignment="Left"
+                                            Click="ClearBookmarks_Click" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Cookies e cache" Style="{StaticResource RowTitle}" Margin="0,0,0,8" />
+                                    <Button x:Name="ClearCookiesButton" Content="Limpar cookies e cache"
+                                            Style="{StaticResource ActionButton}" HorizontalAlignment="Left"
+                                            Click="ClearCookies_Click" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock x:Name="DataStatusText" Style="{StaticResource RowHint}" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="PageAbout" Visibility="Collapsed">
+                            <TextBlock Text="Sobre o Velar" Style="{StaticResource PageTitle}" />
+                            <TextBlock Style="{StaticResource PageHint}"
+                                       Text="Um navegador leve para Windows e Android, feito para gastar pouca RAM e bloquear anúncios." />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock x:Name="AboutVersionText" Style="{StaticResource RowTitle}" Margin="0,0,0,4" />
+                                    <TextBlock x:Name="AboutFiltersText" Style="{StaticResource RowHint}" Margin="0,0,0,4" />
+                                    <TextBlock Text="Filtros EasyList + EasyPrivacy (GPL-3.0). Sem telemetria, sem conta."
+                                               Style="{StaticResource RowHint}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
+
+            <Border Grid.Row="2" Background="{DynamicResource ChromeBg}" BorderBrush="{DynamicResource Border}"
+                    BorderThickness="0,1,0,0">
+                <Grid Margin="22,0">
+                    <TextBlock x:Name="FooterStatus" Text="" Foreground="{DynamicResource TextSecondary}"
+                               FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button x:Name="CancelButton" Content="Cancelar" Padding="16,7" Margin="0,0,8,0"
+                                Style="{StaticResource ActionButton}" Click="CancelButton_Click" />
+                        <Button x:Name="SaveButton" Content="Salvar" Style="{StaticResource PrimaryButton}"
+                                Click="SaveButton_Click" />
+                    </StackPanel>
+                </Grid>
+            </Border>
         </Grid>
-
-        <Grid Grid.Row="3" Margin="0,0,0,14">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="220" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="Mecanismo de busca" FontWeight="SemiBold" />
-                <TextBlock Text="Usado quando a entrada não é um endereço" FontSize="11"
-                           Foreground="{DynamicResource TextSecondary}" />
-            </StackPanel>
-            <ComboBox x:Name="SearchBox" Grid.Column="1" SelectedIndex="0">
-                <ComboBoxItem Content="Google" />
-                <ComboBoxItem Content="DuckDuckGo" />
-                <ComboBoxItem Content="Bing" />
-            </ComboBox>
-        </Grid>
-
-        <Grid Grid.Row="4" Margin="0,0,0,14">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="220" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="Suspender abas inativas" FontWeight="SemiBold" />
-                <TextBlock Text="Libera RAM fechando o processo da aba ociosa" FontSize="11"
-                           Foreground="{DynamicResource TextSecondary}" />
-            </StackPanel>
-            <ComboBox x:Name="HibernateBox" Grid.Column="1" SelectedIndex="1">
-                <ComboBoxItem Content="5 minutos" />
-                <ComboBoxItem Content="15 minutos" />
-                <ComboBoxItem Content="30 minutos" />
-                <ComboBoxItem Content="60 minutos" />
-            </ComboBox>
-        </Grid>
-
-        <CheckBox x:Name="ShieldBox" Grid.Row="5" Content="Escudo de privacidade ativado por padrão"
-                  Margin="0,0,0,8" />
-        <CheckBox x:Name="HttpsBox" Grid.Row="6" Content="Tentar HTTPS primeiro"
-                  Margin="0,0,0,20" />
-
-        <StackPanel Grid.Row="7" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="CancelButton" Content="Cancelar" Padding="16,7" Margin="0,0,8,0"
-                    Style="{StaticResource IconButton}" />
-            <Button x:Name="SaveButton" Content="Salvar" Padding="18,7"
-                    Background="{DynamicResource Accent}" Foreground="White"
-                    Style="{StaticResource IconButton}" />
-        </StackPanel>
-    </Grid>
+    </Border>
 </Window>

@@ -32,6 +32,7 @@ class HistoryActivity : AppCompatActivity() {
         AppCompatDelegate.setDefaultNightMode(Prefs.themeMode(this))
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_list)
+        applySystemBarInsets()
         db = BrowserDatabase(this)
 
         list = findViewById(R.id.list)

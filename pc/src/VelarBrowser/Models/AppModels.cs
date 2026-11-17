@@ -16,6 +16,8 @@ public sealed class AppSettings
     public bool ShieldEnabled { get; set; } = true;
     public bool HttpsOnly { get; set; } = true;
     public int HibernateMinutes { get; set; } = 15;
+    public bool VerticalTabs { get; set; } = true;
+    public bool TabRailCollapsed { get; set; }
     public long TotalBlocked { get; set; }
 
     [JsonIgnore]

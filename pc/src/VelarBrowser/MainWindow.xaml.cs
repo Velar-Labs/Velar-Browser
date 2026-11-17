@@ -1,11 +1,14 @@
 ﻿using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -29,6 +32,7 @@ public partial class MainWindow : Window
     private readonly DownloadManager _downloads = new();
     private readonly ShieldService _shields;
     private readonly CosmeticInjector _cosmetics;
+    private readonly ExtensionService _extensions = new();
     private readonly DispatcherTimer _memoryTimer;
     private readonly DispatcherTimer _hibernateTimer;
     private string _historyFilter = "";
@@ -55,9 +59,13 @@ public partial class MainWindow : Window
         _cosmetics = new CosmeticInjector(rules);
 
         TabStrip.ItemsSource = _tabs.Tabs;
+        TabRailList.ItemsSource = _tabs.Tabs;
         _tabs.ActiveChanged += (_, tab) => OnActiveChanged(tab);
         _tabs.TabsChanged += (_, _) => OnTabsChanged();
         _downloads.Changed += (_, _) => { if (DownloadsPanel.Visibility == Visibility.Visible) DownloadsList.Items.Refresh(); };
+        _theme.Changed += (_, _) => PushNewTabConfig();
+        LoadLogo();
+        ApplyTabLayout();
 
         HistoryList.ItemsSource = _profile.History;
         BookmarksList.ItemsSource = _profile.Bookmarks;
@@ -121,6 +129,7 @@ public partial class MainWindow : Window
             core.SetVirtualHostNameToFolderMapping(
                 "velar.local", AppPaths.Assets, CoreWebView2HostResourceAccessKind.Allow);
             WireCore(tab, view, core);
+            if (!tab.IsPrivate) _extensions.Attach(core);
             tab.IsHibernated = false;
             var target = string.IsNullOrWhiteSpace(tab.Url) ? NewTabUrl : tab.Url;
             view.Source = new Uri(target);
@@ -139,7 +148,8 @@ public partial class MainWindow : Window
     {
         if (!isPrivate)
         {
-            return _publicEnv ??= await CoreWebView2Environment.CreateAsync(null, AppPaths.WebView2);
+            return _publicEnv ??= await CoreWebView2Environment.CreateAsync(
+                null, AppPaths.WebView2, ExtensionService.CreateOptions());
         }
         _privateEnv ??= await PrivateEnvironment.CreateAsync();
         return _privateEnv.Environment;
@@ -154,6 +164,8 @@ public partial class MainWindow : Window
         _shields.Attach(tab, core);
         _cosmetics.Attach(tab, core);
         _downloads.Attach(core);
+        _ = core.AddScriptToExecuteOnDocumentCreatedAsync(
+            "(function(){window.__VELAR__ = " + BuildNewTabConfigJson() + ";})();");
 
         core.NavigationStarting += (_, args) =>
         {
@@ -183,6 +195,10 @@ public partial class MainWindow : Window
                 {
                     _profile.AddHistory(tab.Url!, tab.Title);
                     HistoryList.Items.Refresh();
+                }
+                if (IsNewTab(core.Source))
+                {
+                    ApplyNewTabConfig(core);
                 }
             }
             else
@@ -455,11 +471,18 @@ public partial class MainWindow : Window
         }
         BookmarksList.Items.Refresh();
         UpdateBookmarkButton();
+        PushNewTabConfig();
     }
 
     private bool TryShortcut(Key key)
     {
         var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        if (ctrl && shift && key == Key.E)
+        {
+            TabRailToggle_Click(this, new RoutedEventArgs());
+            return true;
+        }
         if (!ctrl) return false;
         switch (key)
         {
@@ -481,6 +504,9 @@ public partial class MainWindow : Window
                 return true;
             case Key.Tab:
                 CycleTab((Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1);
+                return true;
+            case Key.OemComma:
+                OpenSettings(SettingsSection.Appearance);
                 return true;
             default:
                 return false;
@@ -539,6 +565,111 @@ public partial class MainWindow : Window
 
     private static bool IsInternal(string? url) =>
         url != null && url.StartsWith("https://velar.local/", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsNewTab(string? url) =>
+        url != null && url.Contains("velar.local/newtab.html", StringComparison.OrdinalIgnoreCase);
+
+    private void LoadLogo()
+    {
+        var path = Path.Combine(AppPaths.Assets, "logo.png");
+        try
+        {
+            if (!File.Exists(path)) throw new FileNotFoundException(path);
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.UriSource = new Uri(path);
+            image.EndInit();
+            image.Freeze();
+            TitleLogo.Source = image;
+        }
+        catch
+        {
+            TitleLogo.Visibility = Visibility.Collapsed;
+            LogoFallback.Visibility = Visibility.Visible;
+        }
+    }
+
+    private string BuildNewTabConfigJson()
+    {
+        var sites = _profile.Bookmarks
+            .Take(12)
+            .Select(b => new { title = b.Title, url = b.Url })
+            .ToArray();
+        return JsonSerializer.Serialize(new
+        {
+            searchTemplate = _profile.Settings.SearchTemplate,
+            theme = _theme.IsDark ? "dark" : "light",
+            sites
+        });
+    }
+
+    private void ApplyNewTabConfig(CoreWebView2 core)
+    {
+        try
+        {
+            _ = core.ExecuteScriptAsync(
+                "window.__VELAR__ = " + BuildNewTabConfigJson() +
+                "; if (window.velarApply) window.velarApply(window.__VELAR__);");
+        }
+        catch (InvalidOperationException)
+        {
+            // The tab was closed while the configuration was being pushed.
+        }
+    }
+
+    private void PushNewTabConfig()
+    {
+        var json = BuildNewTabConfigJson();
+        foreach (var tab in _tabs.Tabs)
+        {
+            var core = tab.WebView?.CoreWebView2;
+            if (core == null || !IsNewTab(core.Source)) continue;
+            try
+            {
+                _ = core.ExecuteScriptAsync(
+                    "window.__VELAR__ = " + json +
+                    "; if (window.velarApply) window.velarApply(window.__VELAR__);");
+            }
+            catch (InvalidOperationException)
+            {
+                // A tab can be torn down between the null check and the script call.
+            }
+        }
+    }
+
+    private void ApplyTabLayout()
+    {
+        var vertical = _profile.Settings.VerticalTabs;
+        var collapsed = vertical && _profile.Settings.TabRailCollapsed;
+        TabStrip.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
+        NewTabButton.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
+        TabRail.Visibility = vertical && !collapsed ? Visibility.Visible : Visibility.Collapsed;
+        TabRailToggle.Visibility = vertical ? Visibility.Visible : Visibility.Collapsed;
+        TabRailToggle.Content = collapsed ? "\uE76C" : "\uE76B";
+        TabRailToggle.ToolTip = collapsed ? "Mostrar barra de abas" : "Soltar barra de abas";
+        TabModeButton.Content = vertical ? "\uE8A0" : "\uE700";
+        TabModeButton.ToolTip = vertical ? "Usar abas no topo" : "Usar abas laterais";
+        MenuVerticalTabs.IsChecked = vertical;
+    }
+
+    private void OpenSettings(SettingsSection section)
+    {
+        var dialog = new SettingsWindow(_profile, _theme, _rules, _extensions)
+        {
+            Owner = this,
+            InitialSection = section
+        };
+        if (dialog.ShowDialog() != true) return;
+        _theme.Apply(_profile.Settings.Theme);
+        ApplyTabLayout();
+        PushNewTabConfig();
+        HistoryList.Items.Refresh();
+        BookmarksList.Items.Refresh();
+        UpdateBookmarkButton();
+        UpdateStats();
+        StatusText.Text = "Configurações salvas.";
+    }
 
     private static string FormatVersion(string version) =>
         DateTimeOffset.TryParse(version, out var parsed)
@@ -671,11 +802,55 @@ public partial class MainWindow : Window
     {
         if (sender is Button { ContextMenu: { } menu } button)
         {
+            MenuVerticalTabs.IsChecked = _profile.Settings.VerticalTabs;
             menu.PlacementTarget = button;
             menu.Placement = PlacementMode.Bottom;
             menu.IsOpen = true;
         }
     }
+
+    private void TabMode_Click(object sender, RoutedEventArgs e)
+    {
+        _profile.Settings.VerticalTabs = !_profile.Settings.VerticalTabs;
+        if (_profile.Settings.VerticalTabs) _profile.Settings.TabRailCollapsed = false;
+        _profile.Save();
+        ApplyTabLayout();
+        StatusText.Text = _profile.Settings.VerticalTabs
+            ? "Abas laterais ativadas."
+            : "Abas no topo ativadas.";
+    }
+
+    private void TabRailToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_profile.Settings.VerticalTabs)
+        {
+            _profile.Settings.VerticalTabs = true;
+            _profile.Settings.TabRailCollapsed = false;
+        }
+        else
+        {
+            _profile.Settings.TabRailCollapsed = !_profile.Settings.TabRailCollapsed;
+        }
+        _profile.Save();
+        ApplyTabLayout();
+        StatusText.Text = _profile.Settings.TabRailCollapsed
+            ? "Barra de abas solta. Use o botão de abas para prender de novo."
+            : "Barra de abas presa.";
+    }
+
+    private void MenuVerticalTabs_Click(object sender, RoutedEventArgs e)
+    {
+        _profile.Settings.VerticalTabs = MenuVerticalTabs.IsChecked;
+        if (_profile.Settings.VerticalTabs) _profile.Settings.TabRailCollapsed = false;
+        _profile.Save();
+        ApplyTabLayout();
+    }
+
+    private void MenuImportBookmarks_Click(object sender, RoutedEventArgs e) =>
+        DeferSettings(SettingsSection.Bookmarks);
+
+    private void MenuExtensions_Click(object sender, RoutedEventArgs e) =>
+        DeferSettings(SettingsSection.Extensions);
 
     private void MenuNewTab_Click(object sender, RoutedEventArgs e)
     {
@@ -691,21 +866,16 @@ public partial class MainWindow : Window
 
     private void MenuDownloads_Click(object sender, RoutedEventArgs e) => ShowPanel(PanelKind.Downloads);
 
-    private void MenuSettings_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new SettingsWindow(_profile) { Owner = this };
-        if (dialog.ShowDialog() == true)
-        {
-            _theme.Apply(_profile.Settings.Theme);
-            StatusText.Text = "Configurações salvas.";
-            UpdateStats();
-        }
-    }
+    private void MenuSettings_Click(object sender, RoutedEventArgs e) =>
+        DeferSettings(SettingsSection.Appearance);
+
+    private void DeferSettings(SettingsSection section) =>
+        _ = Dispatcher.BeginInvoke(new Action(() => OpenSettings(section)));
 
     private void MenuAbout_Click(object sender, RoutedEventArgs e)
     {
         MessageBox.Show(this,
-            "Velar Browser 1.0\n\nNavegador leve com WebView2, escudo de privacidade e economia de RAM.\n" +
+            "Velar Browser 1.1\n\nNavegador leve com WebView2, escudo de privacidade, abas laterais e economia de RAM.\n" +
             "Filtros: EasyList + EasyPrivacy (GPL-3.0).\n\nSem telemetria. Sem conta. Seus dados ficam no seu computador.",
             "Sobre o Velar", MessageBoxButton.OK, MessageBoxImage.Information);
     }
@@ -750,6 +920,7 @@ public partial class MainWindow : Window
             _profile.RemoveBookmark(bookmark.Id);
             BookmarksList.Items.Refresh();
             UpdateBookmarkButton();
+            PushNewTabConfig();
         }
     }
 

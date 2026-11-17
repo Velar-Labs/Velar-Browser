@@ -1,5 +1,6 @@
 using System.IO;
 using Microsoft.Web.WebView2.Core;
+using VelarBrowser.Services;
 
 namespace VelarBrowser.Core;
 
@@ -18,7 +19,8 @@ public sealed class PrivateEnvironment : IDisposable
     {
         var folder = Path.Combine(Path.GetTempPath(), "VelarPrivate", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
-        var env = await CoreWebView2Environment.CreateAsync(null, folder);
+        var env = await CoreWebView2Environment.CreateAsync(
+            null, folder, ExtensionService.CreateOptions());
         return new PrivateEnvironment(folder, env);
     }
 

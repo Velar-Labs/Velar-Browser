@@ -12,9 +12,9 @@
     <string name="new_private_tab">Nova aba privada</string>
     <string name="close_tab">Fechar aba</string>
     <string name="history">Histórico</string>
+    <string name="downloads">Downloads</string>
     <string name="bookmarks">Favoritos</string>
     <string name="settings">Configurações</string>
-    <string name="downloads">Downloads</string>
     <string name="add_bookmark">Adicionar aos favoritos</string>
     <string name="remove_bookmark">Remover dos favoritos</string>
     <string name="search">Pesquisar</string>
