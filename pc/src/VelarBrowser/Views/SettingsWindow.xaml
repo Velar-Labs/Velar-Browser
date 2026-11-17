@@ -152,6 +152,32 @@
             <Setter Property="Width" Value="26" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
+        <Style x:Key="AccentSwatch" TargetType="RadioButton">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Margin" Value="0,0,10,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid Background="Transparent">
+                            <Ellipse x:Name="Ring" Stroke="{DynamicResource Border}" StrokeThickness="1.5" />
+                            <Ellipse x:Name="Fill" Width="22" Height="22"
+                                     Fill="{TemplateBinding Background}" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource TextPrimary}" />
+                                <Setter TargetName="Ring" Property="StrokeThickness" Value="2" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Accent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Border BorderBrush="{DynamicResource Border}" BorderThickness="1" Background="{DynamicResource WindowBg}">
@@ -247,14 +273,14 @@
                                        Text="Escolha como o Velar se parece. Tudo fica salvo só neste computador." />
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
-                                    <TextBlock Text="Tema" Style="{StaticResource RowTitle}" />
-                                    <TextBlock Text="Claro, escuro ou seguindo o Windows." Style="{StaticResource RowHint}"
+                                    <TextBlock Text="Aparência geral" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Sistema, claro ou escuro." Style="{StaticResource RowHint}"
                                                Margin="0,0,0,12" />
                                     <Border Background="{DynamicResource InputBg}" CornerRadius="9" Padding="2"
                                             HorizontalAlignment="Left">
                                         <StackPanel Orientation="Horizontal">
                                             <RadioButton x:Name="ThemeSystem" GroupName="Theme" Style="{StaticResource SegmentOption}"
-                                                         Content="Seguir o sistema" />
+                                                         Content="Sistema" />
                                             <RadioButton x:Name="ThemeLight" GroupName="Theme" Style="{StaticResource SegmentOption}"
                                                          Content="Claro" />
                                             <RadioButton x:Name="ThemeDark" GroupName="Theme" Style="{StaticResource SegmentOption}"
@@ -265,9 +291,52 @@
                             </Border>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
+                                    <TextBlock Text="Cor de destaque" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Botões, links e detalhes do navegador."
+                                               Style="{StaticResource RowHint}" Margin="0,0,0,12" />
+                                    <WrapPanel>
+                                        <RadioButton x:Name="AccentGreen" GroupName="Accent" Tag="green"
+                                                     Style="{StaticResource AccentSwatch}" Background="#2DD4A7"
+                                                     ToolTip="Verde" />
+                                        <RadioButton x:Name="AccentBlue" GroupName="Accent" Tag="blue"
+                                                     Style="{StaticResource AccentSwatch}" Background="#4C9AFF"
+                                                     ToolTip="Azul" />
+                                        <RadioButton x:Name="AccentViolet" GroupName="Accent" Tag="violet"
+                                                     Style="{StaticResource AccentSwatch}" Background="#A78BFA"
+                                                     ToolTip="Violeta" />
+                                        <RadioButton x:Name="AccentOrange" GroupName="Accent" Tag="orange"
+                                                     Style="{StaticResource AccentSwatch}" Background="#FFAA5C"
+                                                     ToolTip="Laranja" />
+                                        <RadioButton x:Name="AccentRose" GroupName="Accent" Tag="rose"
+                                                     Style="{StaticResource AccentSwatch}" Background="#FF7FA5"
+                                                     ToolTip="Rosa" />
+                                        <RadioButton x:Name="AccentSlate" GroupName="Accent" Tag="slate"
+                                                     Style="{StaticResource AccentSwatch}" Background="#9FB0BC"
+                                                     ToolTip="Grafite" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Barra de favoritos" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Mostre seus favoritos logo abaixo da barra de endereço."
+                                               Style="{StaticResource RowHint}" Margin="0,0,0,12" />
+                                    <ComboBox x:Name="BookmarksBarCombo" Width="220" HorizontalAlignment="Left">
+                                        <ComboBoxItem Content="Sempre mostrar" />
+                                        <ComboBoxItem Content="Ocultar" />
+                                    </ComboBox>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
                                     <TextBlock Text="Página inicial" Style="{StaticResource RowTitle}" />
-                                    <TextBlock Text="A nova aba mostra seus favoritos e o campo de pesquisa."
-                                               Style="{StaticResource RowHint}" />
+                                    <TextBlock Text="Plano de fundo da nova aba. Relógio, clima, atalhos e saudação são editáveis na própria página."
+                                               Style="{StaticResource RowHint}" Margin="0,0,0,12" />
+                                    <ComboBox x:Name="NewTabBackgroundCombo" Width="220" HorizontalAlignment="Left">
+                                        <ComboBoxItem Content="Foto" />
+                                        <ComboBoxItem Content="Escuro" />
+                                        <ComboBoxItem Content="Claro" />
+                                    </ComboBox>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -311,6 +380,9 @@
                                                Style="{StaticResource RowHint}" Margin="26,0,0,14" />
                                     <CheckBox x:Name="RailCollapsedBox" Content="Deixar a barra de abas solta (recolhida)" />
                                     <TextBlock Text="A barra some e volta pelo botão de abas na barra de ferramentas."
+                                               Style="{StaticResource RowHint}" Margin="26,0,0,14" />
+                                    <CheckBox x:Name="CompactTabsBox" Content="Usar abas compactas (somente ícones)" />
+                                    <TextBlock Text="A barra lateral fica estreita e mostra só os ícones das abas."
                                                Style="{StaticResource RowHint}" Margin="26,0,0,0" />
                                 </StackPanel>
                             </Border>
@@ -365,7 +437,7 @@
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Mecanismo de busca" Style="{StaticResource RowTitle}" />
-                                    <TextBlock Text="Google, DuckDuckGo ou Bing." Style="{StaticResource RowHint}"
+                                    <TextBlock Text="Google, DuckDuckGo, Bing ou Brave." Style="{StaticResource RowHint}"
                                                Margin="0,0,0,12" />
                                     <Border Background="{DynamicResource InputBg}" CornerRadius="9" Padding="2"
                                             HorizontalAlignment="Left">
@@ -376,6 +448,8 @@
                                                          Content="DuckDuckGo" />
                                             <RadioButton x:Name="SearchBing" GroupName="Search" Style="{StaticResource SegmentOption}"
                                                          Content="Bing" />
+                                            <RadioButton x:Name="SearchBrave" GroupName="Search" Style="{StaticResource SegmentOption}"
+                                                         Content="Brave" />
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>

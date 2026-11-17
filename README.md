@@ -14,9 +14,17 @@ vez de embarcar um Chromium completo.
 ### Windows (`pc/`)
 
 - Abas com título, indicador de carregamento, nova aba, fechar e trocar.
-- Barra de endereço com detecção de URL vs. busca (Google padrão; DuckDuckGo e
-  Bing nas configurações), HTTPS-only opcional.
-- Voltar, avançar, recarregar, início, página inicial com busca e atalhos.
+- Barra de endereço com detecção de URL vs. busca (Google padrão; DuckDuckGo,
+  Bing e Brave nas configurações), HTTPS-only opcional. Falhas passageiras de
+  navegação são tentadas de novo antes de mostrar a página de erro.
+- Voltar, avançar, recarregar, início e página de nova guia no estilo Brave:
+  relógio e data, saudação com nome editável, clima (Open-Meteo) com cidade,
+  busca com chips de mecanismo (Padrão, Google, Duck, Bing, Brave), linha
+  "Ferramentas de IA", grade de apps do Google, atalhos (YouTube, Google,
+  GitHub) e painel de personalização (plano de fundo foto/escuro/claro).
+- Barra de favoritos abaixo da barra de endereço, com favoritos, "Todos os
+  favoritos" e opção "Sempre mostrar a barra de favoritos" (menu de contexto e
+  Configurações › Aparência).
 - Velar Shields: bloqueio de rede com EasyList/EasyPrivacy, filtragem cosmética
   genérica e por domínio, contador por aba e total, liga/desliga por site,
   recarregar ao alternar.
@@ -34,14 +42,17 @@ vez de embarcar um Chromium completo.
 - Senhas e preenchimento automático do WebView2 (oferecer para salvar e
   preencher logins), com opção em Configurações › Dados.
 - Configurações em seções (Aparência, Início e abas, Busca, Escudo, Favoritos,
-  Extensões, Dados, Sobre) com tema claro/escuro/sistema.
+  Extensões, Dados, Sobre) com tema claro/escuro/sistema, modo compacto de abas
+  (somente ícones), cor de destaque (verde, azul, violeta, laranja, rosa ou
+  cinza) e restauração dos padrões.
 - Importação de favoritos de outros navegadores (Chrome, Edge, Brave, Firefox)
   a partir do perfil detectado ou de um arquivo HTML exportado.
 - Extensões do Chromium: instalação pela Chrome Web Store (ID da extensão) ou
   por pasta descompactada, com cartões no estilo Brave (ícone, nome, versão,
-  descrição), ativar/desativar, remover e "Saiba mais" na loja. As extensões
-  permanecem instaladas entre reinícios e as ativas aparecem na barra de
-  ferramentas (clique abre o gerenciador).
+  descrição), ativar/desativar, remover e "Saiba mais" na loja. As ativas
+  aparecem na barra de ferramentas e abrem um painel estilo Brave com versão,
+  descrição, interruptor "Extensão ativada", Configurações e Remover. As
+  extensões permanecem instaladas entre reinícios.
 - Atalhos: `Ctrl+T`, `Ctrl+W`, `Ctrl+L`, `Ctrl+R`, `F5`, `Ctrl+D`, `Ctrl+Tab`,
   `Ctrl+Shift+E`, `Ctrl+,`.
 

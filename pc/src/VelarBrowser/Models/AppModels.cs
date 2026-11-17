@@ -22,6 +22,10 @@ public sealed class AppSettings
     public bool VerticalTabs { get; set; } = true;
     public bool TabRailCollapsed { get; set; }
     public double TabRailWidth { get; set; } = 228;
+    public bool CompactTabs { get; set; }
+    public bool ShowBookmarksBar { get; set; } = true;
+    public string AccentColor { get; set; } = "green";
+    public string NewTabBackground { get; set; } = "photo";
     public long TotalBlocked { get; set; }
 
     [JsonIgnore]
@@ -29,6 +33,7 @@ public sealed class AppSettings
     {
         "DuckDuckGo" => "https://duckduckgo.com/?q={0}",
         "Bing" => "https://www.bing.com/search?q={0}",
+        "Brave" => "https://search.brave.com/search?q={0}",
         _ => "https://www.google.com/search?q={0}"
     };
 }
@@ -47,6 +52,19 @@ public sealed class Bookmark
     public string Url { get; set; } = "";
     public string Title { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.Now;
+
+    [JsonIgnore]
+    public string Initial
+    {
+        get
+        {
+            foreach (var ch in string.IsNullOrWhiteSpace(Title) ? Url : Title)
+            {
+                if (char.IsLetterOrDigit(ch)) return char.ToUpperInvariant(ch).ToString();
+            }
+            return "•";
+        }
+    }
 }
 
 public sealed class SessionState

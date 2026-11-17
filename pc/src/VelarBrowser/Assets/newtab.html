@@ -6,202 +6,1022 @@
 <title>Nova aba</title>
 <style>
   :root {
-    --bg: #f6f8f9;
-    --card: #ffffff;
-    --text: #16211f;
-    --muted: #54635f;
-    --accent: #0e9f7c;
-    --accent-soft: #d8f3ea;
-    --border: #dce3e6;
-  }
-  :root[data-theme="dark"] {
-    --bg: #151a19;
-    --card: #1e2625;
-    --text: #eef4f2;
-    --muted: #b2c0bc;
     --accent: #2dd4a7;
-    --accent-soft: #1d3b33;
-    --border: #303b38;
+    --accent-ink: #06251c;
+    --text: #f4f8f7;
+    --muted: rgba(244, 248, 247, .72);
+    --faint: rgba(244, 248, 247, .55);
+    --glass: rgba(12, 22, 19, .58);
+    --glass-strong: rgba(9, 17, 15, .78);
+    --glass-border: rgba(255, 255, 255, .10);
+    --hover: rgba(255, 255, 255, .10);
+    --shadow: 0 18px 50px rgba(0, 0, 0, .38);
   }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #151a19;
-      --card: #1e2625;
-      --text: #eef4f2;
-      --muted: #b2c0bc;
-      --accent: #2dd4a7;
-      --accent-soft: #1d3b33;
-      --border: #303b38;
-    }
+  body[data-bg="dark"] { --glass: rgba(10, 16, 15, .82); --glass-strong: rgba(8, 13, 12, .92); }
+  body[data-bg="light"] {
+    --text: #10201c;
+    --muted: rgba(16, 32, 28, .72);
+    --faint: rgba(16, 32, 28, .55);
+    --glass: rgba(255, 255, 255, .62);
+    --glass-strong: rgba(255, 255, 255, .88);
+    --glass-border: rgba(16, 32, 28, .10);
+    --hover: rgba(16, 32, 28, .07);
+    --shadow: 0 18px 50px rgba(16, 32, 28, .16);
   }
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
-    margin: 0; min-height: 100vh;
-    display: flex; align-items: center; justify-content: center;
-    background: radial-gradient(1200px 600px at 50% -10%, var(--accent-soft), transparent 60%), var(--bg);
+    margin: 0;
     color: var(--text);
     font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-    padding: 32px 20px;
+    overflow: hidden;
   }
-  main { width: min(680px, 100%); text-align: center; }
-  .logo {
-    width: 68px; height: 68px; margin: 0 auto 14px;
-    border-radius: 20px; overflow: hidden;
+  #wallpaper {
+    position: fixed; inset: 0; z-index: -2;
+    background: url("newtab-bg.jpg") center / cover no-repeat;
+    transform: scale(1.02);
+  }
+  #wallpaper::after {
+    content: ""; position: absolute; inset: 0;
+    background: radial-gradient(1200px 700px at 50% -10%, transparent, rgba(0, 0, 0, .18) 70%),
+                linear-gradient(180deg, rgba(0, 0, 0, .12), rgba(0, 0, 0, .34));
+  }
+  body[data-bg="dark"] #wallpaper {
+    background: radial-gradient(1000px 600px at 50% 0%, #1b3a31, #0c1512 70%);
+  }
+  body[data-bg="dark"] #wallpaper::after { background: none; }
+  body[data-bg="light"] #wallpaper {
+    background: radial-gradient(1000px 600px at 50% 0%, color-mix(in srgb, var(--accent) 22%, #ffffff), #f3f6f5 65%);
+  }
+  body[data-bg="light"] #wallpaper::after { background: none; }
+
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  svg { display: block; }
+
+  .glass {
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    backdrop-filter: blur(18px) saturate(1.1);
+    -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  }
+
+  .topbar {
+    position: fixed; top: 0; left: 0; right: 0; height: 66px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px; z-index: 30;
+  }
+  .brand {
+    width: 38px; height: 38px; border-radius: 12px; overflow: hidden;
     display: flex; align-items: center; justify-content: center;
-    background: var(--accent); color: #fff;
-    font-size: 30px; font-weight: 700;
-    box-shadow: 0 12px 34px rgba(14, 159, 124, .30);
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    border: 1px solid var(--glass-border);
+    font-weight: 700; font-size: 18px; color: var(--text);
   }
-  .logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  h1 { margin: 0 0 4px; font-size: 26px; font-weight: 650; letter-spacing: -.4px; }
-  p.tag { margin: 0 0 26px; color: var(--muted); font-size: 13px; }
-  form {
-    display: flex; gap: 8px; background: var(--card);
-    border: 1px solid var(--border); border-radius: 12px;
-    padding: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .06);
+  .brand img { width: 100%; height: 100%; object-fit: cover; }
+  .top-actions { display: flex; align-items: center; gap: 10px; }
+  .icon-btn {
+    width: 40px; height: 40px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--glass); border: 1px solid var(--glass-border);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    transition: background .15s ease, transform .15s ease;
   }
-  input[type=search] {
-    flex: 1; border: 0; outline: 0; background: transparent;
-    color: var(--text); font-size: 15px; padding: 10px 12px;
+  .icon-btn:hover { background: var(--hover); transform: translateY(-1px); }
+  .icon-btn svg { width: 18px; height: 18px; }
+
+  .layout {
+    position: relative; height: 100%;
+    display: grid; grid-template-columns: minmax(190px, 250px) minmax(320px, 1fr) minmax(200px, 260px);
+    align-items: center; gap: 28px;
+    padding: 86px 44px 120px;
+    max-width: 1500px; margin: 0 auto;
   }
-  input[type=search]::placeholder { color: var(--muted); }
-  button {
-    border: 0; border-radius: 9px; background: var(--accent);
-    color: #fff; font-size: 14px; font-weight: 600;
-    padding: 0 20px; cursor: pointer;
+
+  .clock-card {
+    justify-self: end; width: 100%; max-width: 250px; aspect-ratio: 1;
+    border-radius: 50%;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    box-shadow: var(--shadow);
+    cursor: pointer;
+    transition: transform .2s ease;
   }
-  button:active { transform: translateY(1px); }
-  h2 {
-    margin: 30px 0 12px; font-size: 12px; font-weight: 600;
-    text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
-    text-align: left; padding-left: 4px;
+  .clock-card:hover { transform: scale(1.015); }
+  .clock-date { font-size: 15px; color: var(--muted); text-transform: lowercase; margin-bottom: 4px; }
+  .clock-time { font-size: 64px; font-weight: 300; letter-spacing: -2px; line-height: 1; }
+  .clock-time small { font-size: 30px; opacity: .65; margin-left: 4px; }
+
+  .center { display: flex; flex-direction: column; align-items: center; gap: 16px; min-width: 0; }
+  .greeting-card {
+    width: min(560px, 100%); border-radius: 18px; padding: 18px 22px 16px;
+    box-shadow: var(--shadow);
   }
-  .shortcuts {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
-    gap: 10px;
+  .greeting-title { font-size: 15px; color: var(--muted); margin-bottom: 10px; }
+  .greeting-name {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 8px 14px; border-radius: 10px;
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
+    color: var(--text); font-size: 13px;
   }
-  .shortcut {
+  .greeting-name:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+  .greeting-line {
+    margin-top: 10px; font-size: 17px; font-weight: 600;
+    min-height: 24px;
+  }
+  .greeting-cancel {
+    margin-left: 10px; font-size: 11px; color: var(--faint); text-decoration: underline;
+  }
+  .greeting-input {
+    width: 100%; margin-top: 4px; padding: 9px 12px; border-radius: 9px;
+    border: 1px solid var(--glass-border); background: var(--glass-strong);
+    color: var(--text); font-size: 14px;
+  }
+
+  .searchbar {
+    width: min(620px, 100%); height: 54px; border-radius: 16px;
+    display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px;
+    box-shadow: var(--shadow);
+  }
+  .searchbar > svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
+  .searchbar input {
+    flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+    color: var(--text); font-size: 15px; padding: 8px 0;
+  }
+  .searchbar input::placeholder { color: var(--muted); }
+  .mic-btn {
+    width: 34px; height: 34px; border-radius: 9px; display: none;
+    align-items: center; justify-content: center; color: var(--muted);
+  }
+  .mic-btn:hover { background: var(--hover); color: var(--text); }
+  .mic-btn.live { color: var(--accent); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  .search-btn {
+    height: 42px; padding: 0 22px; border-radius: 11px;
+    background: var(--accent); color: var(--accent-ink);
+    font-weight: 700; font-size: 13.5px; flex: none;
+    transition: filter .15s ease, transform .1s ease;
+  }
+  .search-btn:hover { filter: brightness(1.06); }
+  .search-btn:active { transform: translateY(1px); }
+
+  .engines {
+    width: min(620px, 100%);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  }
+  .engines-label {
+    font-size: 11.5px; line-height: 1.15; color: var(--muted);
+    padding: 7px 12px; border-radius: 12px; text-align: center;
+    background: var(--glass); border: 1px solid var(--glass-border);
+  }
+  .chip {
+    display: flex; align-items: center; gap: 7px;
+    padding: 7px 13px 7px 8px; border-radius: 999px;
+    background: var(--glass); border: 1px solid var(--glass-border);
+    font-size: 12.5px; color: var(--text);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    transition: background .15s ease, border-color .15s ease;
+  }
+  .chip:hover { background: var(--hover); }
+  .chip[aria-pressed="true"] { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+  .chip .mark {
+    width: 22px; height: 22px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: #fff; flex: none;
+  }
+  .chip .dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+    margin-left: 2px; display: none;
+  }
+  .chip[aria-pressed="true"] .dot { display: block; }
+
+  .right-stack {
+    justify-self: start; display: flex; flex-direction: column; align-items: center; gap: 16px;
+    width: 100%; max-width: 260px;
+  }
+  .weather-card {
+    width: 100%; border-radius: 20px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+    box-shadow: var(--shadow);
+  }
+  .weather-row { display: flex; align-items: center; gap: 8px; }
+  .weather-row .grow { flex: 1; }
+  .pill {
+    display: flex; align-items: center; gap: 8px;
+    min-height: 40px; padding: 0 14px; border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+    font-size: 12.5px; white-space: nowrap;
+  }
+  .pill.plain { background: rgba(0, 0, 0, .22); border-color: var(--glass-border); width: 100%; }
+  body[data-bg="light"] .pill.plain { background: rgba(255, 255, 255, .55); }
+  .pill svg { width: 15px; height: 15px; color: var(--muted); }
+  .pill strong { font-weight: 600; }
+  .round-btn {
+    width: 64px; height: 64px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--glass); border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow);
+    transition: transform .15s ease, background .15s ease;
+  }
+  .round-btn:hover { transform: scale(1.06); background: var(--hover); }
+  .round-btn svg { width: 24px; height: 24px; }
+  .right-stack .round-row { display: flex; gap: 12px; align-self: stretch; justify-content: center; }
+
+  .bottom {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
+    display: flex; align-items: flex-end; justify-content: space-between;
+    padding: 0 20px 18px; gap: 16px;
+    pointer-events: none;
+  }
+  .bottom > * { pointer-events: auto; }
+  .ai-area { display: flex; flex-direction: column; gap: 10px; max-width: calc(100vw - 320px); }
+  .ai-pill {
+    display: inline-flex; align-items: center; gap: 8px; align-self: flex-start;
+    padding: 9px 16px; border-radius: 999px; font-size: 12.5px;
+    background: var(--glass); border: 1px solid var(--glass-border);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  }
+  .ai-pill:hover { background: var(--hover); }
+  .ai-pill svg { width: 16px; height: 16px; color: var(--accent); }
+  .ai-row {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    max-height: 0; overflow: hidden; opacity: 0;
+    transition: max-height .28s ease, opacity .2s ease;
+  }
+  .ai-row.open { max-height: 120px; opacity: 1; }
+  .ai-row .chip { background: var(--glass-strong); }
+
+  .dock {
+    display: flex; gap: 10px; margin-top: 6px; align-self: flex-start;
+  }
+  .dock a {
+    width: 40px; height: 40px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--glass-strong); border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow); color: var(--text);
+    text-decoration: none; font-weight: 700; font-size: 13px;
+    transition: transform .15s ease;
+  }
+  .dock a:hover { transform: translateY(-3px); }
+  .dock a img { width: 22px; height: 22px; border-radius: 50%; }
+
+  .customize-btn {
+    width: 46px; height: 46px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--glass-strong); border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow);
+  }
+  .customize-btn:hover { background: var(--hover); }
+  .customize-btn svg { width: 20px; height: 20px; }
+
+  .panel {
+    position: fixed; z-index: 50; border-radius: 18px; padding: 18px;
+    background: var(--glass-strong); border: 1px solid var(--glass-border);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .5);
+    backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+    display: none;
+  }
+  .panel.open { display: block; animation: rise .18s ease; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  .panel h3 { margin: 0 0 4px; font-size: 15px; }
+  .panel .sub { margin: 0 0 14px; font-size: 12px; color: var(--muted); }
+  .apps-panel { top: 74px; right: 22px; width: 322px; }
+  .apps-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .apps-grid a {
     display: flex; flex-direction: column; align-items: center; gap: 8px;
-    padding: 16px 10px; border-radius: 12px; text-decoration: none;
-    color: var(--text); background: var(--card); border: 1px solid var(--border);
-    transition: transform .12s ease, border-color .12s ease;
+    padding: 14px 6px; border-radius: 12px; text-decoration: none; color: var(--text);
+    font-size: 11.5px; text-align: center;
   }
-  .shortcut:hover { transform: translateY(-2px); border-color: var(--accent); }
-  .shortcut .dot {
+  .apps-grid a:hover { background: var(--hover); }
+  .apps-grid .mark {
     width: 34px; height: 34px; border-radius: 10px;
     display: flex; align-items: center; justify-content: center;
-    background: var(--accent-soft); color: var(--accent);
-    font-weight: 700; font-size: 15px;
+    font-weight: 700; font-size: 15px; color: #fff;
   }
-  .shortcut span {
-    font-size: 12px; color: var(--muted); max-width: 100%;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  .customize-panel { right: 22px; bottom: 78px; width: 320px; }
+  .group { margin-bottom: 16px; }
+  .group:last-child { margin-bottom: 0; }
+  .group-label { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .swatches { display: flex; gap: 10px; }
+  .swatch {
+    flex: 1; border-radius: 10px; height: 44px; border: 2px solid transparent;
+    background-size: cover; background-position: center; position: relative;
+    font-size: 10.5px; color: #fff; display: flex; align-items: flex-end; justify-content: center;
+    padding-bottom: 5px; text-shadow: 0 1px 3px rgba(0,0,0,.8);
   }
-  footer {
-    margin-top: 34px; font-size: 12px; color: var(--muted);
-    display: flex; align-items: center; justify-content: center; gap: 8px;
+  .swatch[data-swatch="photo"] { background-image: url("newtab-bg.jpg"); }
+  .swatch[data-swatch="dark"] { background: #14201c; }
+  .swatch[data-swatch="light"] { background: #eef4f2; color: #1c2a26; text-shadow: none; }
+  .swatch[aria-pressed="true"] { border-color: var(--accent); }
+  .toggles { display: flex; flex-direction: column; gap: 2px; }
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 2px; font-size: 13px;
   }
-  .shield {
-    width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
-    box-shadow: 0 0 0 4px var(--accent-soft);
+  .switch {
+    width: 36px; height: 20px; border-radius: 10px; position: relative;
+    background: var(--hover); border: 1px solid var(--glass-border); flex: none;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 14px; height: 14px; border-radius: 50%; background: var(--muted);
+    transition: left .15s ease, background .15s ease;
+  }
+  .switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+  .switch[aria-checked="true"]::after { left: 18px; background: #fff; }
+  .panel-actions { display: flex; gap: 8px; margin-top: 6px; }
+  .ghost-btn {
+    flex: 1; padding: 9px 12px; border-radius: 9px; font-size: 12.5px;
+    background: var(--hover); border: 1px solid var(--glass-border);
+  }
+  .ghost-btn:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  .cities { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .city {
+    padding: 6px 11px; border-radius: 999px; font-size: 12px;
+    background: var(--hover); border: 1px solid var(--glass-border);
+  }
+  .city:hover { border-color: var(--accent); }
+  .cities-panel { top: 130px; right: 260px; width: 250px; }
+
+  .hidden { display: none !important; }
+
+  @media (max-width: 1100px) {
+    .layout { grid-template-columns: minmax(150px, 200px) minmax(300px, 1fr) minmax(150px, 200px); gap: 18px; padding-left: 28px; padding-right: 28px; }
+    .clock-time { font-size: 48px; }
+    .right-stack { max-width: 200px; }
+    .weather-card { padding: 9px; }
+    .pill { font-size: 11.5px; padding: 0 10px; }
+  }
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: 1fr; padding-top: 84px; padding-bottom: 170px; align-items: start; }
+    .clock-card { display: none; }
+    .right-stack { display: none; }
+    .ai-area { max-width: calc(100vw - 120px); }
+    .dock { display: none; }
   }
 </style>
 </head>
-<body>
-<main>
-  <div class="logo" id="logoBox"><span>V</span></div>
-  <h1>Velar Browser</h1>
-  <p class="tag">Leve, rápido e com escudo de privacidade.</p>
+<body data-bg="photo">
+<div id="wallpaper"></div>
 
-  <form id="searchForm" action="https://www.google.com/search" method="get" autocomplete="off">
-    <input type="search" name="q" id="q" placeholder="Pesquisar na web" autofocus>
-    <button type="submit">Buscar</button>
-  </form>
+<header class="topbar">
+  <button class="brand" id="brand" title="Velar Browser" aria-label="Velar Browser">V</button>
+  <div class="top-actions">
+    <button class="icon-btn" id="btnBookmarks" title="Favoritos" aria-label="Abrir favoritos">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.2L5 21V4a1 1 0 0 1 1-1z"/></svg>
+    </button>
+    <button class="icon-btn" id="btnApps" title="Apps do Google" aria-label="Apps do Google">
+      <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="5" r="1.7"/><circle cx="12" cy="5" r="1.7"/><circle cx="19" cy="5" r="1.7"/><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/><circle cx="5" cy="19" r="1.7"/><circle cx="12" cy="19" r="1.7"/><circle cx="19" cy="19" r="1.7"/></svg>
+    </button>
+  </div>
+</header>
 
-  <h2 id="sitesTitle">Acesso rápido</h2>
-  <div class="shortcuts" id="sites"></div>
+<main class="layout">
+  <section class="clock-card glass" id="clockCard" title="Abrir Google Agenda">
+    <div class="clock-date" id="clockDate"></div>
+    <div class="clock-time" id="clockTime">--:--</div>
+  </section>
 
-  <footer><span class="shield"></span> Escudo de privacidade ativo · sem telemetria</footer>
+  <section class="center">
+    <div class="greeting-card glass">
+      <div class="greeting-title">Olá! Como você está hoje?</div>
+      <button class="greeting-name" id="greetingName">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>
+        <span id="greetingNameText">Clique aqui para editar</span>
+      </button>
+      <div class="greeting-line" id="greetingLine">Bom dia!</div>
+    </div>
+
+    <form class="searchbar glass" id="searchForm" autocomplete="off">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+      <input id="q" name="q" placeholder="Digite aqui..." aria-label="Pesquisar na web">
+      <button type="button" class="mic-btn" id="micBtn" title="Pesquisa por voz" aria-label="Pesquisa por voz">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+      <button type="submit" class="search-btn">Pesquisar</button>
+    </form>
+
+    <div class="engines" id="engines">
+      <span class="engines-label">Pesquisar<br>Com</span>
+    </div>
+  </section>
+
+  <section class="right-stack">
+    <div class="weather-card glass" id="weatherCard">
+      <div class="weather-row">
+        <button class="pill grow" id="weatherCity" title="Mudar cidade">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21s7-5.2 7-11a7 7 0 1 0-14 0c0 5.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>
+          <span id="weatherCityText">Terra</span>
+        </button>
+        <span class="pill" title="Umidade do ar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3s6 6.4 6 10.5A6 6 0 0 1 6 13.5C6 9.4 12 3 12 3z"/></svg>
+          <strong id="weatherHumidity">—</strong>
+        </span>
+      </div>
+      <div class="weather-row">
+        <span class="pill plain" title="Temperatura mínima e máxima">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M14 14.8V5a2 2 0 1 0-4 0v9.8a4 4 0 1 0 4 0z"/></svg>
+          <span id="weatherRange">Mín ~ Máx</span>
+        </span>
+      </div>
+    </div>
+    <div class="round-row">
+      <button class="round-btn" id="btnHelp" title="Ajuda e personalização" aria-label="Ajuda">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9.2 9a3 3 0 1 1 4.9 2.3c-1 .8-2.1 1.4-2.1 2.9"/><circle cx="12" cy="18" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="9.2"/></svg>
+      </button>
+      <button class="round-btn" id="btnTheme" title="Alternar plano de fundo" aria-label="Alternar plano de fundo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></svg>
+      </button>
+    </div>
+  </section>
 </main>
+
+<footer class="bottom">
+  <div class="ai-area">
+    <button class="ai-pill" id="btnAi" aria-expanded="false" title="Ferramentas de IA">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"/></svg>
+      Ferramentas de IA
+    </button>
+    <div class="ai-row" id="aiRow"></div>
+    <div class="dock" id="dock"></div>
+  </div>
+  <button class="customize-btn" id="btnCustomize" title="Personalizar página inicial" aria-label="Personalizar página inicial">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
+  </button>
+</footer>
+
+<div class="panel apps-panel" id="appsPanel" role="dialog" aria-label="Apps do Google">
+  <h3>Apps do Google</h3>
+  <p class="sub">Abre em uma nova aba.</p>
+  <div class="apps-grid" id="appsGrid"></div>
+</div>
+
+<div class="panel customize-panel" id="customizePanel" role="dialog" aria-label="Personalizar página inicial">
+  <h3>Personalizar</h3>
+  <p class="sub">O visual fica salvo neste computador.</p>
+  <div class="group">
+    <div class="group-label">Plano de fundo</div>
+    <div class="swatches">
+      <button class="swatch" data-swatch="photo" aria-pressed="true">Foto</button>
+      <button class="swatch" data-swatch="dark" aria-pressed="false">Escuro</button>
+      <button class="swatch" data-swatch="light" aria-pressed="false">Claro</button>
+    </div>
+  </div>
+  <div class="group">
+    <div class="group-label">Widgets</div>
+    <div class="toggles">
+      <div class="toggle-row">Relógio e data <button class="switch" role="switch" data-toggle="clock" aria-checked="true"></button></div>
+      <div class="toggle-row">Previsão do tempo <button class="switch" role="switch" data-toggle="weather" aria-checked="true"></button></div>
+      <div class="toggle-row">Atalhos favoritos <button class="switch" role="switch" data-toggle="dock" aria-checked="true"></button></div>
+      <div class="toggle-row">Ferramentas de IA <button class="switch" role="switch" data-toggle="ai" aria-checked="true"></button></div>
+      <div class="toggle-row">Cidade do clima <button class="switch" role="switch" data-toggle="city" aria-checked="false"></button></div>
+    </div>
+  </div>
+  <div class="group">
+    <div class="group-label">Textos</div>
+    <div class="panel-actions">
+      <button class="ghost-btn" id="btnEditGreeting">Editar saudação</button>
+      <button class="ghost-btn" id="btnOpenSettings">Aparência do Velar</button>
+    </div>
+  </div>
+</div>
+
+<div class="panel cities-panel" id="citiesPanel" role="dialog" aria-label="Escolher cidade">
+  <h3>Escolher cidade</h3>
+  <p class="sub">Usada só para a previsão do tempo.</p>
+  <div class="cities" id="citiesList"></div>
+</div>
+
 <script>
+(function () {
+  "use strict";
+
   var DEFAULT_SITES = [
-    { title: "Google", url: "https://www.google.com" },
-    { title: "YouTube", url: "https://www.youtube.com" },
-    { title: "Wikipedia", url: "https://pt.wikipedia.org" },
-    { title: "GitHub", url: "https://github.com" },
-    { title: "DuckDuckGo", url: "https://duckduckgo.com" },
-    { title: "Reddit", url: "https://www.reddit.com" }
+    { title: "YouTube", url: "https://www.youtube.com", color: "#ff0033", letter: "Y" },
+    { title: "Google", url: "https://www.google.com", color: "#4285f4", letter: "G" },
+    { title: "GitHub", url: "https://github.com", color: "#24292f", letter: "GH" }
   ];
 
-  var logoTried = false;
-  function ensureLogo() {
-    if (logoTried) return;
-    logoTried = true;
-    var img = document.createElement("img");
-    img.alt = "Velar";
-    img.onerror = function () { img.remove(); };
-    img.src = "logo.png";
-    document.getElementById("logoBox").appendChild(img);
+  var ENGINES = {
+    "default": { name: "Padrão", color: "#2dd4a7", letter: "V", template: "" },
+    "google": { name: "Google", color: "#4285f4", letter: "G", template: "https://www.google.com/search?q={0}" },
+    "duck": { name: "Duck", color: "#de5833", letter: "D", template: "https://duckduckgo.com/?q={0}" },
+    "bing": { name: "Bing", color: "#008373", letter: "b", template: "https://www.bing.com/search?q={0}" },
+    "brave": { name: "Brave", color: "#fb542b", letter: "B", template: "https://search.brave.com/search?q={0}" }
+  };
+
+  var AI_TOOLS = [
+    { name: "Meta AI", letter: "M", color: "#6b5bd2", url: "https://www.meta.ai/", query: false },
+    { name: "ChatGPT", letter: "C", color: "#10a37f", url: "https://chatgpt.com/", query: true },
+    { name: "Gemini", letter: "G", color: "#1a73e8", url: "https://gemini.google.com/app", query: false },
+    { name: "Copilot", letter: "Co", color: "#0f6cbd", url: "https://copilot.microsoft.com/", query: true },
+    { name: "Claude", letter: "Cl", color: "#c96f4a", url: "https://claude.ai/new", query: true },
+    { name: "DeepSeek", letter: "Ds", color: "#4d6bfe", url: "https://chat.deepseek.com/", query: false },
+    { name: "Perplexity", letter: "P", color: "#20808d", url: "https://www.perplexity.ai/search", query: true },
+    { name: "Grok", letter: "X", color: "#1c1c1c", url: "https://grok.com/", query: true }
+  ];
+
+  var GOOGLE_APPS = [
+    { name: "Gmail", url: "https://mail.google.com", color: "#ea4335", letter: "M" },
+    { name: "Drive", url: "https://drive.google.com", color: "#1ea362", letter: "D" },
+    { name: "Documentos", url: "https://docs.google.com/document/u/0/", color: "#4285f4", letter: "W" },
+    { name: "Planilhas", url: "https://docs.google.com/spreadsheets/u/0/", color: "#0f9d58", letter: "S" },
+    { name: "Agenda", url: "https://calendar.google.com", color: "#4285f4", letter: "31" },
+    { name: "Fotos", url: "https://photos.google.com", color: "#fbbc04", letter: "Ph" },
+    { name: "Maps", url: "https://maps.google.com", color: "#34a853", letter: "M" },
+    { name: "Meet", url: "https://meet.google.com", color: "#00897b", letter: "V" },
+    { name: "Tradutor", url: "https://translate.google.com", color: "#1a73e8", letter: "T" },
+    { name: "YouTube", url: "https://www.youtube.com", color: "#ff0033", letter: "Y" },
+    { name: "Play", url: "https://play.google.com", color: "#01875f", letter: "▶" },
+    { name: "Notícias", url: "https://news.google.com", color: "#4285f4", letter: "N" }
+  ];
+
+  var CITIES = [
+    { name: "São Paulo", lat: -23.55, lon: -46.63 },
+    { name: "Rio de Janeiro", lat: -22.91, lon: -43.17 },
+    { name: "Belo Horizonte", lat: -19.92, lon: -43.94 },
+    { name: "Brasília", lat: -15.79, lon: -47.88 },
+    { name: "Curitiba", lat: -25.43, lon: -49.27 },
+    { name: "Porto Alegre", lat: -30.03, lon: -51.23 },
+    { name: "Salvador", lat: -12.97, lon: -38.50 },
+    { name: "Recife", lat: -8.05, lon: -34.88 },
+    { name: "Fortaleza", lat: -3.72, lon: -38.54 },
+    { name: "Manaus", lat: -3.12, lon: -60.02 },
+    { name: "Campinas", lat: -22.91, lon: -47.06 },
+    { name: "Goiânia", lat: -16.68, lon: -49.25 },
+    { name: "Florianópolis", lat: -27.59, lon: -48.55 },
+    { name: "Vitória", lat: -20.32, lon: -40.34 },
+    { name: "Joinville", lat: -26.30, lon: -48.85 }
+  ];
+
+  var store = {
+    get: function (key, fallback) {
+      try {
+        var raw = localStorage.getItem("velar." + key);
+        return raw === null ? fallback : JSON.parse(raw);
+      } catch (e) { return fallback; }
+    },
+    set: function (key, value) {
+      try { localStorage.setItem("velar." + key, JSON.stringify(value)); } catch (e) { }
+    }
+  };
+
+  var config = { searchTemplate: "https://www.google.com/search?q={0}", theme: "dark", engine: "Google", background: "photo", accent: "#2dd4a7", sites: [] };
+  var selectedEngine = store.get("engine", "default");
+  var city = store.get("city", CITIES[0].name);
+  var prefs = store.get("widgets", { clock: true, weather: true, dock: true, ai: false });
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function send(message) {
+    if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(message);
   }
 
-  function setSiteGrid(sites) {
-    var list = (sites && sites.length) ? sites : DEFAULT_SITES;
-    var host = document.getElementById("sites");
-    document.getElementById("sitesTitle").textContent =
-      (sites && sites.length) ? "Seus favoritos" : "Acesso rápido";
-    host.innerHTML = "";
-    list.slice(0, 12).forEach(function (site) {
-      var a = document.createElement("a");
-      a.className = "shortcut";
-      a.href = site.url;
-      a.title = site.title + "\n" + site.url;
-      var dot = document.createElement("div");
-      dot.className = "dot";
-      dot.textContent = (site.title || site.url).trim().charAt(0).toUpperCase();
+  function openUrl(url) {
+    if (!url) return;
+    send({ type: "velar-open", url: url });
+  }
+
+  function applyAccent(hex) {
+    if (!/^#[0-9a-f]{6}$/i.test(hex || "")) return;
+    document.documentElement.style.setProperty("--accent", hex);
+    var r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+    var luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    document.documentElement.style.setProperty("--accent-ink", luminance > 0.62 ? "#07120f" : "#04130e");
+  }
+
+  function applyBackground(name) {
+    if (name !== "photo" && name !== "dark" && name !== "light") name = "photo";
+    document.body.dataset.bg = name;
+    var swatches = document.querySelectorAll(".swatch");
+    for (var i = 0; i < swatches.length; i++) {
+      swatches[i].setAttribute("aria-pressed", swatches[i].dataset.swatch === name ? "true" : "false");
+    }
+  }
+
+  function greetingFor(hour) {
+    if (hour < 12) return "Bom dia";
+    if (hour < 18) return "Boa tarde";
+    return "Boa noite";
+  }
+
+  function renderGreeting() {
+    var hour = new Date().getHours();
+    var base = greetingFor(hour);
+    var nickname = store.get("nickname", "");
+    $("greetingLine").textContent = nickname ? base + ", " + nickname + "!" : base + "!";
+    $("greetingNameText").textContent = nickname || "Clique aqui para editar";
+  }
+
+  function tickClock() {
+    var now = new Date();
+    var date = now.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric" });
+    $("clockDate").textContent = date;
+    var hh = String(now.getHours()).padStart(2, "0");
+    var mm = String(now.getMinutes()).padStart(2, "0");
+    $("clockTime").innerHTML = hh + "<small>:</small>" + mm;
+    $("clockCard").title = date + " · " + hh + ":" + mm + " — abrir Google Agenda";
+  }
+
+  function engineTemplate(key) {
+    if (key === "default") return config.searchTemplate || ENGINES.default.template;
+    var engine = ENGINES[key];
+    return engine ? engine.template : config.searchTemplate;
+  }
+
+  function buildSearchUrl(text, key) {
+    var template = engineTemplate(key || selectedEngine);
+    if (!template) return "";
+    return template.split("{0}").join(encodeURIComponent(text));
+  }
+
+  function renderEngines() {
+    var host = $("engines");
+    host.querySelectorAll(".chip").forEach(function (chip) { chip.remove(); });
+    Object.keys(ENGINES).forEach(function (key) {
+      var engine = ENGINES[key];
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "chip";
+      button.dataset.engine = key;
+      button.setAttribute("aria-pressed", key === selectedEngine ? "true" : "false");
+      button.title = key === "default" ? "Usar o mecanismo padrão do navegador" : "Pesquisar com " + engine.name;
+      var mark = document.createElement("span");
+      mark.className = "mark";
+      mark.style.background = engine.color;
+      mark.textContent = engine.letter;
       var label = document.createElement("span");
-      label.textContent = site.title || site.url;
-      a.appendChild(dot);
-      a.appendChild(label);
-      host.appendChild(a);
+      label.textContent = engine.name;
+      var dot = document.createElement("span");
+      dot.className = "dot";
+      button.appendChild(mark);
+      button.appendChild(label);
+      button.appendChild(dot);
+      button.addEventListener("click", function () {
+        selectedEngine = key;
+        store.set("engine", key);
+        if (engineTemplate(key) !== config.searchTemplate) {
+          send({ type: "velar-pref", key: "engine", value: key === "duck" ? "DuckDuckGo" : key === "google" ? "Google" : key === "bing" ? "Bing" : "Brave" });
+        }
+        renderEngines();
+        $("q").focus();
+      });
+      host.appendChild(button);
     });
   }
 
-  function setSearch(template) {
-    if (!template) return;
-    var parts = template.split("?");
-    var action = parts[0];
-    var param = "q";
-    if (parts[1]) {
-      var first = parts[1].split("&")[0].split("=")[0];
-      if (first) param = first;
-    }
-    var form = document.getElementById("searchForm");
-    form.action = action;
-    document.getElementById("q").name = param;
+  function renderAiTools() {
+    var host = $("aiRow");
+    host.innerHTML = "";
+    AI_TOOLS.forEach(function (tool) {
+      var chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip";
+      chip.title = "Abrir " + tool.name;
+      var mark = document.createElement("span");
+      mark.className = "mark";
+      mark.style.background = tool.color;
+      mark.textContent = tool.letter;
+      var label = document.createElement("span");
+      label.textContent = tool.name;
+      chip.appendChild(mark);
+      chip.appendChild(label);
+      chip.addEventListener("click", function () {
+        var text = $("q").value.trim();
+        var url = tool.url;
+        if (text && tool.query) url += (url.indexOf("?") >= 0 ? "&" : "?") + "q=" + encodeURIComponent(text);
+        openUrl(url);
+      });
+      host.appendChild(chip);
+    });
   }
 
-  window.velarApply = function (config) {
-    config = config || {};
-    if (config.theme) document.documentElement.dataset.theme = config.theme;
-    setSearch(config.searchTemplate);
-    setSiteGrid(config.sites);
-    ensureLogo();
-  };
+  function renderDock() {
+    var host = $("dock");
+    host.innerHTML = "";
+    DEFAULT_SITES.forEach(function (site) {
+      var link = document.createElement("a");
+      link.href = site.url;
+      link.title = site.title;
+      link.setAttribute("aria-label", site.title);
+      link.style.background = site.color;
+      link.textContent = site.letter;
+      var image = document.createElement("img");
+      image.alt = "";
+      image.referrerPolicy = "no-referrer";
+      image.src = "https://www.google.com/s2/favicons?sz=64&domain=" + new URL(site.url).hostname;
+      image.onload = function () {
+        link.textContent = "";
+        link.style.background = "var(--glass-strong)";
+        link.appendChild(image);
+      };
+      link.addEventListener("click", function (event) {
+        event.preventDefault();
+        send({ type: "velar-navigate", url: site.url });
+      });
+      host.appendChild(link);
+    });
+  }
+
+  function renderApps() {
+    var host = $("appsGrid");
+    host.innerHTML = "";
+    GOOGLE_APPS.forEach(function (app) {
+      var link = document.createElement("a");
+      link.href = app.url;
+      link.title = app.name;
+      var mark = document.createElement("span");
+      mark.className = "mark";
+      mark.style.background = app.color;
+      mark.textContent = app.letter;
+      var label = document.createElement("span");
+      label.textContent = app.name;
+      link.appendChild(mark);
+      link.appendChild(label);
+      link.addEventListener("click", function (event) {
+        event.preventDefault();
+        openUrl(app.url);
+        closePanels();
+      });
+      host.appendChild(link);
+    });
+  }
+
+  function renderCities() {
+    var host = $("citiesList");
+    host.innerHTML = "";
+    CITIES.forEach(function (item) {
+      var button = document.createElement("button");
+      button.className = "city";
+      button.textContent = item.name;
+      button.addEventListener("click", function () {
+        city = item.name;
+        store.set("city", city);
+        $("weatherCityText").textContent = city;
+        closePanels();
+        loadWeather();
+      });
+      host.appendChild(button);
+    });
+  }
+
+  var weatherToken = 0;
+  function loadWeather() {
+    var place = CITIES.filter(function (item) { return item.name === city; })[0] || CITIES[0];
+    $("weatherCityText").textContent = place.name;
+    var token = ++weatherToken;
+    var url = "https://api.open-meteo.com/v1/forecast?latitude=" + place.lat + "&longitude=" + place.lon +
+      "&current=temperature_2m,relative_humidity_2m&daily=temperature_2m_min,temperature_2m_max" +
+      "&timezone=auto&forecast_days=1";
+    fetch(url, { cache: "no-store" })
+      .then(function (response) { return response.ok ? response.json() : Promise.reject(new Error("HTTP")); })
+      .then(function (data) {
+        if (token !== weatherToken) return;
+        var current = data.current || {};
+        var daily = data.daily || {};
+        var temp = Math.round(current.temperature_2m);
+        var min = Math.round((daily.temperature_2m_min || [])[0]);
+        var max = Math.round((daily.temperature_2m_max || [])[0]);
+        var humidity = Math.round(current.relative_humidity_2m);
+        $("weatherRange").textContent = isFinite(min) && isFinite(max) ? "Mín " + min + "° ~ Máx " + max + "°" : "Mín ~ Máx";
+        $("weatherHumidity").textContent = isFinite(humidity) ? humidity + "%" : "—";
+        $("weatherCard").title = isFinite(temp) ? "Agora: " + temp + "°C em " + place.name : "Previsão do tempo";
+      })
+      .catch(function () {
+        if (token !== weatherToken) return;
+        $("weatherRange").textContent = "Sem dados agora";
+        $("weatherHumidity").textContent = "—";
+      });
+  }
+
+  function applyPrefs() {
+    $("clockCard").classList.toggle("hidden", !prefs.clock);
+    $("weatherCard").classList.toggle("hidden", !prefs.weather);
+    document.querySelector(".right-stack .round-row").classList.toggle("hidden", false);
+    $("dock").classList.toggle("hidden", !prefs.dock);
+    $("aiRow").classList.toggle("open", !!prefs.ai);
+    var aiPill = $("btnAi");
+    aiPill.setAttribute("aria-expanded", prefs.ai ? "true" : "false");
+    var switches = document.querySelectorAll(".switch[data-toggle]");
+    for (var i = 0; i < switches.length; i++) {
+      var key = switches[i].dataset.toggle;
+      if (key === "city") {
+        switches[i].setAttribute("aria-checked", prefs.city ? "true" : "false");
+      } else {
+        switches[i].setAttribute("aria-checked", prefs[key] ? "true" : "false");
+      }
+    }
+    store.set("widgets", prefs);
+  }
+
+  function closePanels() {
+    $("appsPanel").classList.remove("open");
+    $("customizePanel").classList.remove("open");
+    $("citiesPanel").classList.remove("open");
+  }
+
+  function togglePanel(panel) {
+    var wasOpen = panel.classList.contains("open");
+    closePanels();
+    if (!wasOpen) panel.classList.add("open");
+  }
+
+  function editGreeting() {
+    var current = store.get("nickname", "");
+    var input = document.createElement("input");
+    input.className = "greeting-input";
+    input.placeholder = "Seu nome (Enter para salvar)";
+    input.value = current;
+    var line = $("greetingLine");
+    line.textContent = "";
+    line.appendChild(input);
+    var cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "greeting-cancel";
+    cancel.textContent = "cancelar";
+    line.appendChild(cancel);
+    var commit = function (save) {
+      if (save) store.set("nickname", input.value.trim());
+      renderGreeting();
+    };
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") { event.preventDefault(); commit(true); }
+      if (event.key === "Escape") commit(false);
+    });
+    cancel.addEventListener("click", function () { commit(false); });
+    input.focus();
+    input.select();
+  }
+
+  function initMic() {
+    var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) return;
+    var button = $("micBtn");
+    button.style.display = "flex";
+    var listening = false;
+    button.addEventListener("click", function () {
+      var recognition = new Recognition();
+      recognition.lang = "pt-BR";
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      listening = true;
+      button.classList.add("live");
+      recognition.onresult = function (event) {
+        var text = event.results[0][0].transcript;
+        $("q").value = text;
+        $("searchForm").requestSubmit();
+      };
+      recognition.onend = function () { listening = false; button.classList.remove("live"); };
+      recognition.onerror = function () { listening = false; button.classList.remove("live"); };
+      if (!listening) return;
+      try { recognition.start(); } catch (e) { button.classList.remove("live"); }
+    });
+  }
+
+  function bindUi() {
+    $("brand").addEventListener("click", function () { send({ type: "velar-settings" }); });
+    $("btnBookmarks").addEventListener("click", function () { send({ type: "velar-bookmarks" }); });
+    $("btnApps").addEventListener("click", function (event) {
+      event.stopPropagation();
+      togglePanel($("appsPanel"));
+    });
+    $("btnCustomize").addEventListener("click", function (event) {
+      event.stopPropagation();
+      togglePanel($("customizePanel"));
+    });
+    $("btnHelp").addEventListener("click", function (event) {
+      event.stopPropagation();
+      togglePanel($("customizePanel"));
+    });
+    $("btnOpenSettings").addEventListener("click", function () {
+      closePanels();
+      send({ type: "velar-settings" });
+    });
+    $("btnEditGreeting").addEventListener("click", function () {
+      closePanels();
+      editGreeting();
+    });
+    $("greetingName").addEventListener("click", editGreeting);
+    $("clockCard").addEventListener("click", function () {
+      openUrl("https://calendar.google.com/calendar/u/0/r");
+    });
+    $("weatherCity").addEventListener("click", function (event) {
+      event.stopPropagation();
+      togglePanel($("citiesPanel"));
+    });
+    $("btnTheme").addEventListener("click", function () {
+      var order = ["photo", "dark", "light"];
+      var next = order[(order.indexOf(document.body.dataset.bg) + 1) % order.length];
+      setBackground(next, true);
+    });
+    $("btnAi").addEventListener("click", function () {
+      prefs.ai = !prefs.ai;
+      applyPrefs();
+    });
+    $("searchForm").addEventListener("submit", function (event) {
+      event.preventDefault();
+      var text = $("q").value.trim();
+      if (!text) return;
+      var url = buildSearchUrl(text);
+      if (url) location.href = url;
+    });
+    document.querySelectorAll(".swatch").forEach(function (button) {
+      button.addEventListener("click", function () {
+        setBackground(button.dataset.swatch, true);
+      });
+    });
+    document.querySelectorAll(".switch[data-toggle]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        var key = button.dataset.toggle;
+        if (key === "city") {
+          prefs.city = !prefs.city;
+          if (prefs.city) $("citiesPanel").classList.add("open");
+          applyPrefs();
+        } else {
+          prefs[key] = !prefs[key];
+          if (key === "ai") $("aiRow").classList.toggle("open", prefs.ai);
+          applyPrefs();
+        }
+      });
+    });
+    document.addEventListener("click", function (event) {
+      if (event.target.closest(".panel") || event.target.closest("#btnApps") ||
+          event.target.closest("#btnCustomize") || event.target.closest("#btnHelp") ||
+          event.target.closest("#weatherCity")) return;
+      closePanels();
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") closePanels();
+      if (event.key === "/" && document.activeElement !== $("q")) {
+        event.preventDefault();
+        $("q").focus();
+      }
+    });
+  }
+
+  function setBackground(name, notify) {
+    applyBackground(name);
+    store.set("background", name);
+    if (notify) send({ type: "velar-pref", key: "background", value: name });
+  }
+
+  function applyConfig(next) {
+    if (!next) return;
+    config = Object.assign(config, next);
+    if (config.background) {
+      applyBackground(config.background);
+    } else {
+      applyBackground(store.get("background", "photo"));
+    }
+    applyAccent(config.accent);
+    renderEngines();
+    renderDock();
+    renderGreeting();
+  }
+
+  function ensureLogo() {
+    var brand = $("brand");
+    var image = document.createElement("img");
+    image.alt = "";
+    image.onerror = function () { image.remove(); brand.textContent = "V"; };
+    image.src = "logo.png";
+    brand.textContent = "";
+    brand.appendChild(image);
+  }
+
+  // -------------------------------------------------------------- bootstrap
+  renderApps();
+  renderAiTools();
+  renderCities();
+  bindUi();
+  initMic();
+  tickClock();
+  setInterval(tickClock, 1000);
+  setInterval(renderGreeting, 60000);
+  loadWeather();
+  setInterval(loadWeather, 15 * 60 * 1000);
+  applyPrefs();
+  ensureLogo();
 
   var initial = window.__VELAR__ || null;
-  if (initial) window.velarApply(initial);
-  else { ensureLogo(); setSiteGrid(null); }
+  if (initial) applyConfig(initial);
+  else {
+    applyBackground(store.get("background", "photo"));
+    renderEngines();
+    renderDock();
+    renderGreeting();
+  }
+  $("weatherCityText").textContent = city;
 
-  document.getElementById("searchForm").addEventListener("submit", function (event) {
-    var value = document.getElementById("q").value.trim();
-    if (!value) event.preventDefault();
-  });
+  window.velarApply = applyConfig;
 
   if (window.chrome && window.chrome.webview) {
     window.chrome.webview.addEventListener("message", function (event) {
-      if (event.data && event.data.type === "velar-config") window.velarApply(event.data.config);
+      var data = event.data;
+      if (data && data.type === "velar-config") applyConfig(data.config);
     });
   }
+})();
 </script>
 </body>
 </html>

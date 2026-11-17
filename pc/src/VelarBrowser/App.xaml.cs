@@ -41,7 +41,7 @@ public partial class App : Application
         var rules = RuleStore.Load(AppPaths.Filters);
         var profile = ProfileStore.Create();
         var theme = new ThemeService(this);
-        theme.Apply(profile.Settings.Theme);
+        theme.Apply(profile.Settings.Theme, profile.Settings.AccentColor);
         var window = new MainWindow(profile, rules, theme, ParseSettingsSection(e.Args));
         MainWindow = window;
         window.Show();

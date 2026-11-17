@@ -96,11 +96,11 @@
                             </Trigger>
                             <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
                                          Value="True">
-                                <Setter Property="Width" Value="40" />
-                                <Setter Property="Height" Value="40" />
-                                <Setter Property="Margin" Value="0,0,0,4" />
+                                <Setter Property="Width" Value="36" />
+                                <Setter Property="Height" Value="36" />
+                                <Setter Property="Margin" Value="0,0,0,3" />
                                 <Setter Property="Padding" Value="0" />
-                                <Setter Property="CornerRadius" Value="12" />
+                                <Setter Property="CornerRadius" Value="10" />
                                 <Setter Property="HorizontalAlignment" Value="Center" />
                             </DataTrigger>
                         </Style.Triggers>
@@ -130,8 +130,8 @@
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
                                                  Value="True">
-                                        <Setter Property="Width" Value="26" />
-                                        <Setter Property="Height" Value="26" />
+                                        <Setter Property="Width" Value="20" />
+                                        <Setter Property="Height" Value="20" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -168,7 +168,8 @@
                                 </TextBlock.Style>
                             </TextBlock>
                         </Border>
-                        <Image Source="{Binding Favicon}" RenderOptions.BitmapScalingMode="HighQuality">
+                        <Image Source="{Binding Favicon}" Stretch="Uniform"
+                               RenderOptions.BitmapScalingMode="HighQuality">
                             <Image.Style>
                                 <Style TargetType="Image">
                                     <Setter Property="Visibility" Value="Collapsed" />
@@ -219,6 +220,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="40" />
                 <RowDefinition Height="46" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="24" />
             </Grid.RowDefinitions>
@@ -431,7 +433,66 @@
                 </Grid>
             </Border>
 
-            <Grid Grid.Row="2">
+            <Border x:Name="BookmarksBar" Grid.Row="2" Height="32"
+                    Background="{DynamicResource ToolbarBg}"
+                    BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1">
+                <Border.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem x:Name="BookmarksBarToggleItem"
+                                  Header="Sempre mostrar a barra de favoritos"
+                                  IsCheckable="True" Click="BookmarksBarMenu_Click" />
+                        <Separator />
+                        <MenuItem Header="Gerenciar favoritos" Click="BookmarksBarManage_Click" />
+                        <MenuItem Header="Abrir todos em novas abas" Click="BookmarksBarOpenAll_Click" />
+                    </ContextMenu>
+                </Border.ContextMenu>
+                <Grid Margin="8,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ScrollViewer HorizontalScrollBarVisibility="Hidden"
+                                  VerticalScrollBarVisibility="Disabled">
+                        <ItemsControl x:Name="BookmarksBarList">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Height="26" Margin="1,0" Padding="5,0"
+                                            Style="{StaticResource IconButton}"
+                                            Tag="{Binding}" Click="BookmarksBar_Click"
+                                            ToolTip="{Binding Url}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border Width="16" Height="16" CornerRadius="4"
+                                                    Background="{DynamicResource AccentSoft}">
+                                                <TextBlock Text="{Binding Initial}" FontSize="9"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource AccentText}"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center" />
+                                            </Border>
+                                            <TextBlock Text="{Binding Title}" Margin="6,0,2,0"
+                                                       FontSize="12" MaxWidth="160"
+                                                       VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <Button Grid.Column="1" Content="&#xE76C;" FontFamily="Segoe MDL2 Assets"
+                            FontSize="9" Width="24" Height="24" Padding="0"
+                            Style="{StaticResource IconButton}"
+                            Click="BookmarksBarManage_Click"
+                            ToolTip="Todos os favoritos" />
+                </Grid>
+            </Border>
+
+            <Grid Grid.Row="3">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition x:Name="RailColumn" Width="228" />
                     <ColumnDefinition x:Name="RailSplitterColumn" Width="5" />
@@ -456,76 +517,74 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <Grid Margin="4,0,2,8">
+                        <Grid x:Name="RailHeader" Margin="4,0,2,8">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                     Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Abas" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                         Value="True">
-                                                <Setter Property="Visibility" Value="Collapsed" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
+                                       Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
                             <Button Grid.Column="1" x:Name="PinRailButton" Content="&#xE840;"
                                     FontFamily="Segoe MDL2 Assets" FontSize="11" Width="24" Height="24"
                                     Padding="0"
-                                    Click="TabRailToggle_Click" ToolTip="Soltar a barra de abas"
-                                    HorizontalAlignment="Center">
+                                    Click="TabRailToggle_Click" ToolTip="Soltar a barra de abas">
                                 <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                         Value="True">
-                                                <Setter Property="HorizontalAlignment" Value="Center" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource IconButton}" />
                                 </Button.Style>
                             </Button>
                         </Grid>
 
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Disabled">
-                            <ItemsControl x:Name="TabRailList"
-                                          ItemTemplate="{StaticResource VerticalTabTemplate}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <StackPanel />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                            </ItemsControl>
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      PanningMode="VerticalOnly">
+                            <StackPanel Margin="0,0,0,2">
+                                <ItemsControl x:Name="TabRailList"
+                                              ItemTemplate="{StaticResource VerticalTabTemplate}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                                <Button Margin="0,4,0,0" Height="30"
+                                        Background="{DynamicResource InputBg}"
+                                        Click="NewTab_Click" ToolTip="Nova aba (Ctrl+T)">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                                            <Setter Property="Content" Value="+  Nova aba" />
+                                            <Setter Property="FontSize" Value="12" />
+                                            <Setter Property="HorizontalContentAlignment" Value="Left" />
+                                            <Setter Property="Padding" Value="10,0" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                             Value="True">
+                                                    <Setter Property="Content" Value="+" />
+                                                    <Setter Property="FontSize" Value="17" />
+                                                    <Setter Property="Width" Value="36" />
+                                                    <Setter Property="Height" Value="36" />
+                                                    <Setter Property="Margin" Value="0,4,0,0" />
+                                                    <Setter Property="HorizontalAlignment" Value="Center" />
+                                                    <Setter Property="HorizontalContentAlignment" Value="Center" />
+                                                    <Setter Property="Padding" Value="0" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </StackPanel>
                         </ScrollViewer>
-
-                        <Button Grid.Row="2" Margin="0,8,0,0" Height="32"
-                                Background="{DynamicResource InputBg}"
-                                Click="NewTab_Click" ToolTip="Nova aba (Ctrl+T)">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
-                                    <Setter Property="Content" Value="+  Nova aba" />
-                                    <Setter Property="HorizontalContentAlignment" Value="Left" />
-                                    <Setter Property="Padding" Value="10,0" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                     Value="True">
-                                            <Setter Property="Content" Value="+" />
-                                            <Setter Property="HorizontalContentAlignment" Value="Center" />
-                                            <Setter Property="Padding" Value="0" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
                     </Grid>
                 </Border>
 
@@ -690,7 +749,70 @@
                 </Border>
             </Grid>
 
-            <Border Grid.Row="3" Background="{DynamicResource ChromeBg}"
+            <Popup x:Name="ExtensionPopup" AllowsTransparency="True" StaysOpen="False"
+                   Placement="Bottom" HorizontalOffset="-274" PopupAnimation="Fade">
+                <Border Width="330" Margin="0,6,0,0" Padding="16" CornerRadius="14"
+                        Background="{DynamicResource PanelBg}"
+                        BorderBrush="{DynamicResource Border}" BorderThickness="1">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.3" Direction="270" />
+                    </Border.Effect>
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="42" Height="42" CornerRadius="10"
+                                    Background="{DynamicResource InputBg}">
+                                <Grid>
+                                    <TextBlock Text="{Binding Initial}" FontSize="17"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextSecondary}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <Image Source="{Binding IconPath}" Stretch="Uniform" Margin="6" />
+                                </Grid>
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding VersionText}" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}" />
+                            </StackPanel>
+                            <Button Grid.Column="2" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets"
+                                    FontSize="10" Width="26" Height="26" Padding="0"
+                                    Style="{StaticResource IconButton}"
+                                    Click="ExtensionPopupClose_Click" ToolTip="Fechar" />
+                        </Grid>
+                        <TextBlock Text="{Binding Description}" FontSize="11.5" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextSecondary}"
+                                   MaxHeight="64" Margin="0,12,0,0" TextTrimming="CharacterEllipsis" />
+                        <Grid Margin="0,14,0,0">
+                            <TextBlock Text="Extensão ativada" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" />
+                            <ToggleButton x:Name="ExtensionPopupToggle" HorizontalAlignment="Right"
+                                          Style="{StaticResource SwitchToggle}"
+                                          Click="ExtensionPopupToggle_Click"
+                                          ToolTip="Ativar ou desativar" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                            <Button Content="Configurações" Padding="12,7"
+                                    Background="{DynamicResource InputBg}"
+                                    Style="{StaticResource IconButton}" FontSize="12"
+                                    Click="ExtensionPopupSettings_Click" />
+                            <Button Content="Remover" Padding="12,7" Margin="8,0,0,0"
+                                    Style="{StaticResource IconButton}" FontSize="12"
+                                    Foreground="{DynamicResource Danger}"
+                                    Click="ExtensionPopupRemove_Click" />
+                        </StackPanel>
+                        <TextBlock x:Name="ExtensionPopupStatus" FontSize="11" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextSecondary}" Margin="0,10,0,0" />
+                    </StackPanel>
+                </Border>
+            </Popup>
+
+            <Border Grid.Row="4" Background="{DynamicResource ChromeBg}"
                     BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0">
                 <Grid Margin="10,0">
                     <Grid.ColumnDefinitions>

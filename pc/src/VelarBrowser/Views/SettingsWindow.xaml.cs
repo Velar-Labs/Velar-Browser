@@ -70,6 +70,24 @@ public partial class SettingsWindow : Window
                 break;
         }
 
+        foreach (var swatch in new[] { AccentGreen, AccentBlue, AccentViolet, AccentOrange, AccentRose, AccentSlate })
+        {
+            swatch.IsChecked = string.Equals(swatch.Tag as string, settings.AccentColor,
+                StringComparison.OrdinalIgnoreCase);
+        }
+        if (new[] { AccentGreen, AccentBlue, AccentViolet, AccentOrange, AccentRose, AccentSlate }
+                .All(s => s.IsChecked != true))
+        {
+            AccentGreen.IsChecked = true;
+        }
+        BookmarksBarCombo.SelectedIndex = settings.ShowBookmarksBar ? 0 : 1;
+        NewTabBackgroundCombo.SelectedIndex = settings.NewTabBackground switch
+        {
+            "dark" => 1,
+            "light" => 2,
+            _ => 0
+        };
+
         switch (settings.SearchEngine)
         {
             case "DuckDuckGo":
@@ -77,6 +95,9 @@ public partial class SettingsWindow : Window
                 break;
             case "Bing":
                 SearchBing.IsChecked = true;
+                break;
+            case "Brave":
+                SearchBrave.IsChecked = true;
                 break;
             default:
                 SearchGoogle.IsChecked = true;
@@ -104,6 +125,7 @@ public partial class SettingsWindow : Window
 
         VerticalTabsBox.IsChecked = settings.VerticalTabs;
         RailCollapsedBox.IsChecked = settings.TabRailCollapsed;
+        CompactTabsBox.IsChecked = settings.CompactTabs;
         RailWidthSlider.Value = Math.Clamp(settings.TabRailWidth, 64, 420);
         RailWidthLabel.Text = $"{Math.Round(RailWidthSlider.Value)} px";
         switch (settings.StartupMode)
@@ -484,7 +506,9 @@ public partial class SettingsWindow : Window
             ? "DuckDuckGo"
             : SearchBing.IsChecked == true
                 ? "Bing"
-                : "Google";
+                : SearchBrave.IsChecked == true
+                    ? "Brave"
+                    : "Google";
         settings.HibernateMinutes = HibernateNever.IsChecked == true ? 0
             : Hibernate5.IsChecked == true ? 5
             : Hibernate30.IsChecked == true ? 30
@@ -494,7 +518,20 @@ public partial class SettingsWindow : Window
         settings.HttpsOnly = HttpsBox.IsChecked == true;
         settings.VerticalTabs = VerticalTabsBox.IsChecked == true;
         settings.TabRailCollapsed = settings.VerticalTabs && RailCollapsedBox.IsChecked == true;
+        settings.CompactTabs = CompactTabsBox.IsChecked == true;
         settings.TabRailWidth = Math.Round(RailWidthSlider.Value);
+        settings.ShowBookmarksBar = BookmarksBarCombo.SelectedIndex != 1;
+        settings.NewTabBackground = NewTabBackgroundCombo.SelectedIndex switch
+        {
+            1 => "dark",
+            2 => "light",
+            _ => "photo"
+        };
+        settings.AccentColor = new[]
+            {
+                AccentGreen, AccentBlue, AccentViolet, AccentOrange, AccentRose, AccentSlate
+            }
+            .FirstOrDefault(swatch => swatch.IsChecked == true)?.Tag as string ?? "green";
         settings.StartupMode = StartupCustomOption.IsChecked == true ? "custom"
             : StartupNewTabOption.IsChecked == true ? "newtab"
             : "session";

@@ -82,9 +82,11 @@ public partial class MainWindow : Window
         _theme.Changed += (_, _) => PushNewTabConfig();
         LoadLogo();
         ApplyTabLayout();
+        ApplyBookmarksBar();
 
         HistoryList.ItemsSource = _profile.History;
         BookmarksList.ItemsSource = _profile.Bookmarks;
+        BookmarksBarList.ItemsSource = _profile.Bookmarks;
         DownloadsList.ItemsSource = _downloads.Items;
         if (CollectionViewSource.GetDefaultView(_profile.History) is { } historyView)
         {
@@ -224,8 +226,63 @@ public partial class MainWindow : Window
         ExtensionBar.Visibility = enabled.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void ExtensionBadge_Click(object sender, RoutedEventArgs e) =>
+    private void ExtensionBadge_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: InstalledExtension extension } button) return;
+        ExtensionPopup.DataContext = extension;
+        ExtensionPopup.PlacementTarget = button;
+        ExtensionPopupStatus.Text = "";
+        ExtensionPopupToggle.IsChecked = extension.IsEnabled;
+        ExtensionPopup.IsOpen = true;
+    }
+
+    private async void ExtensionPopupToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton { DataContext: InstalledExtension extension } toggle) return;
+        var enable = toggle.IsChecked == true;
+        try
+        {
+            await _extensions.SetEnabledAsync(extension.Id, enable);
+            ExtensionPopupStatus.Text = enable ? "Extensão ativada." : "Extensão desativada.";
+            await RefreshExtensionBadgesAsync();
+            if (!enable) ExtensionPopup.IsOpen = false;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException
+                                       or System.Runtime.InteropServices.COMException)
+        {
+            toggle.IsChecked = !enable;
+            ExtensionPopupStatus.Text = "Falha ao alterar: " + ex.Message;
+        }
+    }
+
+    private async void ExtensionPopupRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if (ExtensionPopup.DataContext is not InstalledExtension extension) return;
+        var answer = MessageBox.Show(this, $"Remover a extensão \"{extension.Name}\"?",
+            "Velar Browser", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+        try
+        {
+            await _extensions.RemoveAsync(extension.Id);
+            ExtensionPopup.IsOpen = false;
+            await RefreshExtensionBadgesAsync();
+            StatusText.Text = $"{extension.Name} removida.";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException
+                                       or System.Runtime.InteropServices.COMException)
+        {
+            ExtensionPopupStatus.Text = "Falha ao remover: " + ex.Message;
+        }
+    }
+
+    private void ExtensionPopupSettings_Click(object sender, RoutedEventArgs e)
+    {
+        ExtensionPopup.IsOpen = false;
         DeferSettings(SettingsSection.Extensions);
+    }
+
+    private void ExtensionPopupClose_Click(object sender, RoutedEventArgs e) =>
+        ExtensionPopup.IsOpen = false;
 
     private async Task LoadFaviconAsync(BrowserTab tab, CoreWebView2 core)
     {
@@ -278,6 +335,7 @@ public partial class MainWindow : Window
         core.NavigationStarting += (_, args) =>
         {
             navSeq++;
+            if (args.IsUserInitiated) tab.NavFailures = 0;
             tab.IsLoading = true;
             tab.Url = args.Uri;
             if (tab.IsActive) LoadingBar.Visibility = Visibility.Visible;
@@ -287,53 +345,12 @@ public partial class MainWindow : Window
             }
             if (tab.IsActive) UpdateAddress();
         };
-        core.NavigationCompleted += async (_, args) =>
+        core.NavigationCompleted += (_, args) =>
         {
-            tab.IsLoading = false;
-            if (ReferenceEquals(_tabs.Active, tab)) LoadingBar.Visibility = Visibility.Collapsed;
-            if (args.IsSuccess)
-            {
-                if (!string.IsNullOrWhiteSpace(core.Source))
-                {
-                    tab.Url = core.Source;
-                    tab.Title = string.IsNullOrWhiteSpace(core.DocumentTitle)
-                        ? UrlResolver.HostKey(core.Source)
-                        : core.DocumentTitle;
-                }
-                if (!tab.IsPrivate && !IsInternal(tab.Url))
-                {
-                    _profile.AddHistory(tab.Url!, tab.Title);
-                    HistoryList.Items.Refresh();
-                }
-                if (IsNewTab(core.Source))
-                {
-                    ApplyNewTabConfig(core);
-                }
-                if (tab.Favicon == null) _ = LoadFaviconAsync(tab, core);
-            }
-            else
-            {
-                var failed = tab.Url ?? "";
-                var seq = navSeq;
-                // Redirects, cancelled downloads and superseded navigations abort the previous
-                // load; only show the error page when nothing else replaced it.
-                if (!IsInternal(failed) && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
-                {
-                    await Task.Delay(700);
-                    if (seq == navSeq && ReferenceEquals(tab.WebView?.CoreWebView2, core))
-                    {
-                        var errorUrl = $"https://velar.local/error.html?url={Uri.EscapeDataString(failed)}&code={args.WebErrorStatus}";
-                        try { core.Navigate(errorUrl); } catch (InvalidOperationException) { }
-                    }
-                }
-            }
-            if (ReferenceEquals(_tabs.Active, tab))
-            {
-                UpdateAddress();
-                UpdateNavigationButtons();
-                UpdateBookmarkButton();
-            }
+            var seq = navSeq;
+            _ = HandleNavigationCompletedAsync(tab, core, args, seq, () => navSeq);
         };
+        WireNewTabMessages(tab, core);
         core.SourceChanged += (_, _) =>
         {
             if (!string.IsNullOrWhiteSpace(core.Source)) tab.Url = core.Source;
@@ -365,6 +382,180 @@ public partial class MainWindow : Window
                 args.Handled = true;
             }
         };
+    }
+
+    private async Task HandleNavigationCompletedAsync(
+        BrowserTab tab,
+        CoreWebView2 core,
+        CoreWebView2NavigationCompletedEventArgs args,
+        long seq,
+        Func<long> currentSeq)
+    {
+        try
+        {
+            tab.IsLoading = false;
+            if (ReferenceEquals(_tabs.Active, tab)) LoadingBar.Visibility = Visibility.Collapsed;
+            if (args.IsSuccess)
+            {
+                tab.NavFailures = 0;
+                if (!string.IsNullOrWhiteSpace(core.Source))
+                {
+                    tab.Url = core.Source;
+                    tab.Title = string.IsNullOrWhiteSpace(core.DocumentTitle)
+                        ? UrlResolver.HostKey(core.Source)
+                        : core.DocumentTitle;
+                }
+                if (!tab.IsPrivate && !IsInternal(tab.Url))
+                {
+                    _profile.AddHistory(tab.Url!, tab.Title);
+                    HistoryList.Items.Refresh();
+                }
+                if (IsNewTab(core.Source))
+                {
+                    ApplyNewTabConfig(core);
+                }
+                if (tab.Favicon == null) _ = LoadFaviconAsync(tab, core);
+            }
+            else
+            {
+                var failed = tab.Url ?? "";
+                // Redirects, cancelled downloads and superseded navigations abort the previous
+                // load. Connection resets are common on heavy sites, so retry before giving up.
+                if (!IsInternal(failed) &&
+                    args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+                {
+                    tab.NavFailures++;
+                    if (tab.NavFailures <= 2)
+                    {
+                        tab.IsLoading = true;
+                        if (ReferenceEquals(_tabs.Active, tab)) LoadingBar.Visibility = Visibility.Visible;
+                        await Task.Delay(tab.NavFailures == 1 ? 900 : 1800);
+                        if (seq == currentSeq() && ReferenceEquals(tab.WebView?.CoreWebView2, core))
+                        {
+                            try { core.Navigate(failed); }
+                            catch (Exception ex) when (ex is InvalidOperationException
+                                                           or System.Runtime.InteropServices.COMException)
+                            {
+                                // The tab was closed while waiting to retry.
+                            }
+                        }
+                        return;
+                    }
+                    tab.NavFailures = 0;
+                    await Task.Delay(300);
+                    if (seq == currentSeq() && ReferenceEquals(tab.WebView?.CoreWebView2, core))
+                    {
+                        var errorUrl =
+                            $"https://velar.local/error.html?url={Uri.EscapeDataString(failed)}&code={args.WebErrorStatus}";
+                        try { core.Navigate(errorUrl); }
+                        catch (Exception ex) when (ex is InvalidOperationException
+                                                       or System.Runtime.InteropServices.COMException)
+                        {
+                            // The tab was closed before the error page opened.
+                        }
+                    }
+                }
+            }
+            if (ReferenceEquals(_tabs.Active, tab))
+            {
+                UpdateAddress();
+                UpdateNavigationButtons();
+                UpdateBookmarkButton();
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException
+                                       or System.Runtime.InteropServices.COMException
+                                       or ObjectDisposedException)
+        {
+            // The tab or its WebView2 was torn down during the awaited retry.
+        }
+    }
+
+    private void WireNewTabMessages(BrowserTab tab, CoreWebView2 core)
+    {
+        core.WebMessageReceived += (_, e) =>
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(e.WebMessageAsJson);
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("type", out var type)) return;
+                switch (type.GetString())
+                {
+                    case "velar-open":
+                        if (ReadHttpUrl(root, "url") is { } openUrl)
+                        {
+                            _ = NewTabAsync(openUrl, tab.IsPrivate);
+                        }
+                        break;
+                    case "velar-navigate":
+                        if (ReadHttpUrl(root, "url") is { } goUrl)
+                        {
+                            if (ReferenceEquals(_tabs.Active, tab) && tab.WebView?.CoreWebView2 is { } navCore)
+                            {
+                                navCore.Navigate(goUrl);
+                            }
+                            else
+                            {
+                                _ = NewTabAsync(goUrl, tab.IsPrivate);
+                            }
+                        }
+                        break;
+                    case "velar-bookmarks":
+                        ShowPanel(PanelKind.Bookmarks);
+                        break;
+                    case "velar-history":
+                        ShowPanel(PanelKind.History);
+                        break;
+                    case "velar-settings":
+                        OpenSettings(SettingsSection.Appearance);
+                        break;
+                    case "velar-pref":
+                        if (ReadPreference(root) is { } pref)
+                        {
+                            ApplyPreference(pref.Key, pref.Value);
+                        }
+                        break;
+                }
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException
+                                           or ArgumentException or FormatException)
+            {
+                // Ignore malformed messages from the internal page.
+            }
+        };
+    }
+
+    private static string? ReadHttpUrl(JsonElement root, string name)
+    {
+        if (!root.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String) return null;
+        var text = value.GetString();
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri)) return null;
+        return uri.Scheme is "http" or "https" ? uri.AbsoluteUri : null;
+    }
+
+    private static (string Key, string Value)? ReadPreference(JsonElement root)
+    {
+        if (!root.TryGetProperty("key", out var key) || key.ValueKind != JsonValueKind.String) return null;
+        if (!root.TryGetProperty("value", out var value) || value.ValueKind != JsonValueKind.String) return null;
+        return (key.GetString() ?? "", value.GetString() ?? "");
+    }
+
+    private void ApplyPreference(string key, string value)
+    {
+        switch (key)
+        {
+            case "background" when value is "photo" or "dark" or "light":
+                _profile.Settings.NewTabBackground = value;
+                _profile.Save();
+                PushNewTabConfig();
+                break;
+            case "engine" when value is "Google" or "DuckDuckGo" or "Bing" or "Brave":
+                _profile.Settings.SearchEngine = value;
+                _profile.Save();
+                PushNewTabConfig();
+                break;
+        }
     }
 
     private void OnTabsChanged()
@@ -613,8 +804,50 @@ public partial class MainWindow : Window
             StatusText.Text = "Página adicionada aos favoritos.";
         }
         BookmarksList.Items.Refresh();
+        BookmarksBarList.Items.Refresh();
         UpdateBookmarkButton();
         PushNewTabConfig();
+    }
+
+    private void ApplyBookmarksBar()
+    {
+        if (BookmarksBar is null) return;
+        var show = _profile.Settings.ShowBookmarksBar;
+        BookmarksBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (BookmarksBarToggleItem != null) BookmarksBarToggleItem.IsChecked = show;
+        if (show) BookmarksBarList.Items.Refresh();
+    }
+
+    private void BookmarksBar_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: Bookmark bookmark }) return;
+        if (string.IsNullOrWhiteSpace(bookmark.Url)) return;
+        if (_tabs.Active?.WebView?.CoreWebView2 is { } core)
+        {
+            core.Navigate(bookmark.Url);
+        }
+        else
+        {
+            _ = NewTabAsync(bookmark.Url, false);
+        }
+    }
+
+    private void BookmarksBarMenu_Click(object sender, RoutedEventArgs e)
+    {
+        _profile.Settings.ShowBookmarksBar = BookmarksBarToggleItem.IsChecked;
+        _profile.Save();
+        ApplyBookmarksBar();
+    }
+
+    private void BookmarksBarManage_Click(object sender, RoutedEventArgs e) =>
+        ShowPanel(PanelKind.Bookmarks);
+
+    private void BookmarksBarOpenAll_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var bookmark in _profile.Bookmarks.Take(6))
+        {
+            if (IsRestorable(bookmark.Url)) _ = NewTabAsync(bookmark.Url, false);
+        }
     }
 
     private bool TryShortcut(Key key)
@@ -749,13 +982,16 @@ public partial class MainWindow : Window
     private string BuildNewTabConfigJson()
     {
         var sites = _profile.Bookmarks
-            .Take(12)
+            .Take(6)
             .Select(b => new { title = b.Title, url = b.Url })
             .ToArray();
         return JsonSerializer.Serialize(new
         {
             searchTemplate = _profile.Settings.SearchTemplate,
+            engine = _profile.Settings.SearchEngine,
             theme = _theme.IsDark ? "dark" : "light",
+            background = _profile.Settings.NewTabBackground,
+            accent = ThemeService.HexFor(_profile.Settings.AccentColor),
             sites
         });
     }
@@ -798,17 +1034,20 @@ public partial class MainWindow : Window
     {
         var vertical = _profile.Settings.VerticalTabs;
         var collapsed = vertical && _profile.Settings.TabRailCollapsed;
-        var railWidth = Math.Clamp(_profile.Settings.TabRailWidth, MinRailWidth, MaxRailWidth);
+        var compact = _profile.Settings.CompactTabs;
+        var railWidth = compact ? 84 : Math.Clamp(_profile.Settings.TabRailWidth, MinRailWidth, MaxRailWidth);
         TabStrip.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
         NewTabButton.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
         TabRail.Visibility = vertical && !collapsed ? Visibility.Visible : Visibility.Collapsed;
-        RailSplitter.Visibility = TabRail.Visibility;
+        RailSplitter.Visibility = TabRail.Visibility == Visibility.Visible && !compact
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         if (TabRail.Visibility == Visibility.Visible)
         {
             RailColumn.MinWidth = MinRailWidth;
             RailColumn.MaxWidth = MaxRailWidth;
             RailColumn.Width = new GridLength(railWidth);
-            RailSplitterColumn.Width = new GridLength(5);
+            RailSplitterColumn.Width = compact ? new GridLength(0) : new GridLength(5);
         }
         else
         {
@@ -856,8 +1095,9 @@ public partial class MainWindow : Window
             OpenUrl = url => _ = NewTabAsync(url, false)
         };
         if (dialog.ShowDialog() != true) return;
-        _theme.Apply(_profile.Settings.Theme);
+        _theme.Apply(_profile.Settings.Theme, _profile.Settings.AccentColor);
         ApplyTabLayout();
+        ApplyBookmarksBar();
         PushNewTabConfig();
         foreach (var tab in _tabs.Tabs)
         {

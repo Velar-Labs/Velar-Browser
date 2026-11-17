@@ -70,6 +70,9 @@ public sealed class BrowserTab : INotifyPropertyChanged
         set => Set(ref _blockedCount, value);
     }
 
+    // Transient aborts (redirects, connection resets) are retried before an error page appears.
+    public int NavFailures { get; set; }
+
     public BitmapSource? Favicon
     {
         get => _favicon;
