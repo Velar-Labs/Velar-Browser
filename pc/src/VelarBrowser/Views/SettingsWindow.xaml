@@ -298,7 +298,7 @@
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Cor de destaque" Style="{StaticResource RowTitle}" />
-                                    <TextBlock Text="Botões, links e detalhes do navegador."
+                                    <TextBlock Text="Pinta o navegador inteiro: janela, barras, abas, botões e detalhes."
                                                Style="{StaticResource RowHint}" Margin="0,0,0,12" />
                                     <WrapPanel>
                                         <RadioButton x:Name="AccentGreen" GroupName="Accent" Tag="green"
@@ -405,11 +405,7 @@
                                                Style="{StaticResource RowHint}" Margin="26,0,0,14" />
                                     <CheckBox x:Name="MiddleClickClosesTabsBox"
                                               Content="Permitir clique com o botão do meio para fechar abas" />
-                                    <TextBlock Text="Clique com a rodinha do mouse sobre o nome da aba para fechá-la."
-                                               Style="{StaticResource RowHint}" Margin="26,2,0,14" />
-                                    <CheckBox x:Name="AlwaysHideTabCloseBox"
-                                              Content="Ocultar o botão de fechar da aba até passar o mouse" />
-                                    <TextBlock Text="A aba fica mais limpa; o botão aparece ao apontar o mouse."
+                                    <TextBlock Text="Clique com a rodinha do mouse sobre a aba para fechá-la — inclusive na barra lateral, que não tem botão de fechar."
                                                Style="{StaticResource RowHint}" Margin="26,2,0,0" />
                                 </StackPanel>
                             </Border>
@@ -675,12 +671,28 @@
                         <StackPanel x:Name="PageProfiles" Visibility="Collapsed">
                             <TextBlock Text="Perfis" Style="{StaticResource PageTitle}" />
                             <TextBlock Style="{StaticResource PageHint}"
-                                       Text="Adicione os usuários do Brave, Edge e Chrome já usados neste computador. Favoritos, histórico e logins vêm junto." />
+                                       Text="Use a conta Google dentro do Velar e traga os perfis do Brave, Edge e Chrome já usados neste computador." />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Conta Google" Style="{StaticResource RowTitle}"
+                                               Margin="0,0,0,4" />
+                                    <TextBlock x:Name="GoogleAccountText" Style="{StaticResource RowHint}"
+                                               Text="Verificando a conta deste perfil…" Margin="0,0,0,10" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button x:Name="GoogleSignInButton" Content="Entrar com o Google"
+                                                Style="{StaticResource PrimaryButton}"
+                                                Click="GoogleSignIn_Click" />
+                                        <Button x:Name="GoogleManageButton" Content="Minha conta"
+                                                Style="{StaticResource ActionButton}" Margin="8,0,0,0"
+                                                Visibility="Collapsed" Click="GoogleManage_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Adicionar perfil" Style="{StaticResource RowTitle}"
                                                Margin="0,0,0,4" />
-                                    <TextBlock Text="Cada perfil encontrado pode ser importado uma vez. Você continua com um só Velar, com tudo reunido."
+                                    <TextBlock Text="Cada perfil encontrado pode ser importado uma vez. Favoritos e histórico sempre vêm; o login já feito nele fica salvo no próprio navegador de origem."
                                                Style="{StaticResource RowHint}" Margin="0,0,0,12" />
                                     <StackPanel x:Name="ProfilesList" />
                                     <TextBlock x:Name="ProfilesEmptyText" Style="{StaticResource RowHint}"
@@ -753,13 +765,30 @@
                         <StackPanel x:Name="PageAbout" Visibility="Collapsed">
                             <TextBlock Text="Sobre o Velar" Style="{StaticResource PageTitle}" />
                             <TextBlock Style="{StaticResource PageHint}"
-                                       Text="Um navegador leve para Windows e Android, feito para gastar pouca RAM e bloquear anúncios." />
+                                       Text="Um navegador leve para Windows e Android que reúne o melhor do Brave e do Edge: bloqueio de anúncios e rastreadores, abas laterais, tradução no próprio site, abas que viram janelas ao arrastar e uma interface que acompanha a sua cor." />
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock x:Name="AboutVersionText" Style="{StaticResource RowTitle}" Margin="0,0,0,4" />
                                     <TextBlock x:Name="AboutFiltersText" Style="{StaticResource RowHint}" Margin="0,0,0,4" />
                                     <TextBlock Text="Filtros EasyList + EasyPrivacy (GPL-3.0). Sem telemetria, sem conta."
                                                Style="{StaticResource RowHint}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Criado no GitHub" Style="{StaticResource RowTitle}"
+                                               Margin="0,0,0,4" />
+                                    <TextBlock Style="{StaticResource RowHint}" Margin="0,0,0,10"
+                                               Text="O Velar Browser é desenvolvido e publicado pela Velar-Labs. O código, as versões do Windows, o APK do Android e as notas de cada lançamento ficam na página do projeto." />
+                                    <Button Content="github.com/Velar-Labs/Velar-Browser"
+                                            Style="{StaticResource LinkButton}" FontSize="12"
+                                            Foreground="{DynamicResource Accent}"
+                                            HorizontalAlignment="Left"
+                                            Click="AboutGithub_Click" />
+                                    <Button Content="Ver versões publicadas (Releases)"
+                                            Style="{StaticResource ActionButton}" Margin="0,10,0,0"
+                                            HorizontalAlignment="Left"
+                                            Click="AboutReleases_Click" />
                                 </StackPanel>
                             </Border>
                         </StackPanel>

@@ -29,7 +29,6 @@ public sealed class AppSettings
     public bool CompactTabs { get; set; }
     public bool ShowBookmarksBar { get; set; } = true;
     public bool MiddleClickClosesTabs { get; set; } = true;
-    public bool AlwaysHideTabClose { get; set; }
     public bool VerticalTabsRight { get; set; }
     public bool RailScrollbars { get; set; }
     public bool ShowHomeButton { get; set; } = true;

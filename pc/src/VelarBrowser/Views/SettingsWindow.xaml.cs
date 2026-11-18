@@ -136,7 +136,6 @@ public partial class SettingsWindow : Window
         RailCollapsedBox.IsChecked = settings.TabRailCollapsed;
         CompactTabsBox.IsChecked = settings.CompactTabs;
         MiddleClickClosesTabsBox.IsChecked = settings.MiddleClickClosesTabs;
-        AlwaysHideTabCloseBox.IsChecked = settings.AlwaysHideTabClose;
         VerticalTabsRightBox.IsChecked = settings.VerticalTabsRight;
         RailScrollbarsBox.IsChecked = settings.RailScrollbars;
         ShowHomeButtonBox.IsChecked = settings.ShowHomeButton;
@@ -327,8 +326,52 @@ public partial class SettingsWindow : Window
         UpdateDataCounts();
     }
 
+    private static readonly string[] GoogleSessionCookies =
+    {
+        "SID", "HSID", "SSID", "APISID", "SAPISID",
+        "__Secure-1PSID", "__Secure-3PSID", "__Secure-1PSIDTS", "__Secure-3PSIDTS"
+    };
+
+    private async Task RefreshGoogleAccountAsync()
+    {
+        var core = CoreProvider?.Invoke();
+        if (core is null)
+        {
+            GoogleAccountText.Text = "Abra uma aba do navegador para verificar a conta Google deste perfil.";
+            return;
+        }
+        try
+        {
+            var cookies = await core.CookieManager.GetCookiesAsync("https://accounts.google.com");
+            var signedIn = cookies.Any(c => GoogleSessionCookies.Contains(c.Name, StringComparer.Ordinal)
+                                            && !string.IsNullOrEmpty(c.Value));
+            GoogleAccountText.Text = signedIn
+                ? "Conta Google conectada neste perfil. O login fica salvo neste computador."
+                : "Nenhuma conta Google conectada. Entre uma vez e o login fica salvo neste perfil.";
+            GoogleSignInButton.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
+            GoogleManageButton.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            GoogleAccountText.Text = "Não foi possível verificar a conta Google agora.";
+        }
+    }
+
+    private void GoogleSignIn_Click(object sender, RoutedEventArgs e) =>
+        OpenUrl?.Invoke("https://accounts.google.com/");
+
+    private void GoogleManage_Click(object sender, RoutedEventArgs e) =>
+        OpenUrl?.Invoke("https://myaccount.google.com/");
+
+    private void AboutGithub_Click(object sender, RoutedEventArgs e) =>
+        OpenUrl?.Invoke("https://github.com/Velar-Labs/Velar-Browser");
+
+    private void AboutReleases_Click(object sender, RoutedEventArgs e) =>
+        OpenUrl?.Invoke("https://github.com/Velar-Labs/Velar-Browser/releases");
+
     private void BuildProfiles()
     {
+        _ = RefreshGoogleAccountAsync();
         ProfilesList.Children.Clear();
         var sources = BrowserProfileImporter.DetectSources();
         ProfilesEmptyText.Visibility = sources.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -372,7 +415,7 @@ public partial class SettingsWindow : Window
             });
             text.Children.Add(new TextBlock
             {
-                Text = "Favoritos, histórico e logins já salvos neste perfil",
+                Text = "Favoritos e histórico vêm junto; a conta Google é usada no perfil do Velar",
                 FontSize = 11,
                 Foreground = (Brush)FindResource("TextSecondary"),
                 TextWrapping = TextWrapping.Wrap
@@ -701,7 +744,6 @@ public partial class SettingsWindow : Window
         settings.TabRailCollapsed = settings.VerticalTabs && RailCollapsedBox.IsChecked == true;
         settings.CompactTabs = CompactTabsBox.IsChecked == true;
         settings.MiddleClickClosesTabs = MiddleClickClosesTabsBox.IsChecked == true;
-        settings.AlwaysHideTabClose = AlwaysHideTabCloseBox.IsChecked == true;
         settings.VerticalTabsRight = VerticalTabsRightBox.IsChecked == true;
         settings.RailScrollbars = RailScrollbarsBox.IsChecked == true;
         settings.ShowHomeButton = ShowHomeButtonBox.IsChecked == true;

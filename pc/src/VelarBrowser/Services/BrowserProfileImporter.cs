@@ -177,10 +177,10 @@ public static class BrowserProfileImporter
         if (!force) return "";
         if (addedBookmarks == 0 && addedHistory == 0 && addedCookies == 0)
             return cookiesPending
-                ? $"Nada novo no {source.Browser}. Feche-o para importar os logins."
+                ? $"Nada novo no {source.Browser}. Para os logins, feche-o e importe de novo — ou entre uma vez no Google dentro do Velar."
                 : $"Nada novo para importar do {source.DisplayName}.";
         var hint = cookiesPending
-            ? $" Feche o {source.Browser} para trazer os logins salvos."
+            ? $" Para os logins, feche o {source.Browser} e importe de novo. Se ele usar a proteção nova do Chromium, entre uma vez no Google dentro do Velar: o login fica salvo neste perfil."
             : "";
         return $"Importado do {source.DisplayName}: {addedBookmarks} favoritos, " +
                $"{addedHistory} visitas no histórico e {addedCookies} logins (cookies).{hint}";

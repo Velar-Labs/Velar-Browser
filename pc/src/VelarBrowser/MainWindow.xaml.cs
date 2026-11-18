@@ -94,6 +94,7 @@ public partial class MainWindow : Window
     private bool _closing;
     private bool _clearOnExitDone;
     private bool _autoImportDone;
+    private bool _googleSignedIn;
     private int _blockedUpdatePending;
     private PendingCredential? _pendingCredential;
 
@@ -113,15 +114,6 @@ public partial class MainWindow : Window
     {
         get => (bool)GetValue(RailCompactProperty);
         set => SetValue(RailCompactProperty, value);
-    }
-
-    public static readonly DependencyProperty AlwaysHideTabCloseProperty = DependencyProperty.Register(
-        nameof(AlwaysHideTabClose), typeof(bool), typeof(MainWindow), new PropertyMetadata(false));
-
-    public bool AlwaysHideTabClose
-    {
-        get => (bool)GetValue(AlwaysHideTabCloseProperty);
-        set => SetValue(AlwaysHideTabCloseProperty, value);
     }
 
     public MainWindow(ProfileStore profile, RuleStore rules, ThemeService theme,
@@ -153,7 +145,7 @@ public partial class MainWindow : Window
         _tabs.ActiveChanged += (_, tab) => OnActiveChanged(tab);
         _tabs.TabsChanged += (_, _) => OnTabsChanged();
         _downloads.Changed += (_, _) => { if (DownloadsPanel.Visibility == Visibility.Visible) DownloadsList.Items.Refresh(); };
-        _theme.Changed += (_, _) => PushNewTabConfig();
+        _theme.Changed += (_, _) => { PushNewTabConfig(); UpdateWebSurfaceColors(); };
         LoadLogo();
         ApplyTabLayout();
         ApplyBookmarksBar();
@@ -233,10 +225,23 @@ public partial class MainWindow : Window
         if (restored > 0) StatusText.Text = $"Sessão restaurada com {restored} aba(s).";
         else if (custom) StatusText.Text = "Sites iniciais abertos.";
         FocusAddress(selectAll: false);
+        _ = BackfillBookmarkIconsAsync();
         if (_startupSection is { } section)
         {
             _ = Dispatcher.BeginInvoke(new Action(() => OpenSettings(section)));
         }
+    }
+
+    private async Task BackfillBookmarkIconsAsync()
+    {
+        var saved = await BookmarkIconService.BackfillAsync(_profile, _ =>
+        {
+            BookmarksBarList.Items.Refresh();
+            BookmarksList.Items.Refresh();
+        });
+        if (saved == 0) return;
+        BookmarksBarList.Items.Refresh();
+        BookmarksList.Items.Refresh();
     }
 
     private async Task<BrowserTab> NewTabAsync(string url, bool isPrivate)
@@ -245,6 +250,22 @@ public partial class MainWindow : Window
         tab.Title = isPrivate ? "Nova aba privada" : tab.HostKey;
         await EnsureWebViewAsync(tab);
         return tab;
+    }
+
+    private static System.Drawing.Color WindowSurfaceColor()
+    {
+        if (Application.Current.TryFindResource("WindowBg") is SolidColorBrush brush)
+            return System.Drawing.Color.FromArgb(brush.Color.A, brush.Color.R, brush.Color.G, brush.Color.B);
+        return System.Drawing.Color.FromArgb(255, 0x15, 0x1A, 0x19);
+    }
+
+    private void UpdateWebSurfaceColors()
+    {
+        var color = WindowSurfaceColor();
+        foreach (var tab in _tabs.Tabs)
+        {
+            if (tab.WebView is { } view) view.DefaultBackgroundColor = color;
+        }
     }
 
     private async Task EnsureWebViewAsync(BrowserTab tab)
@@ -256,7 +277,7 @@ public partial class MainWindow : Window
             ZoomFactor = Math.Clamp(_profile.Settings.ZoomPercent / 100.0, 0.25, 5.0),
             // Matches WindowBg: the default white surface is what makes pages "flash" white
             // before the first paint.
-            DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 0x15, 0x1A, 0x19)
+            DefaultBackgroundColor = WindowSurfaceColor()
         };
         tab.WebView = view;
         WebHost.Children.Add(view);
@@ -813,6 +834,7 @@ public partial class MainWindow : Window
                 }
                 if (!tab.IsPrivate && !IsInternal(tab.Url))
                 {
+                    _ = RefreshGoogleAccountAsync(core);
                     _profile.AddHistory(tab.Url!, tab.Title);
                     HistoryList.Items.Refresh();
                     // Run the profile import only after the page settled: doing it while the
@@ -1562,7 +1584,6 @@ public partial class MainWindow : Window
         var railWidth = compact ? 68 : Math.Clamp(_profile.Settings.TabRailWidth, MinRailWidth, MaxRailWidth);
         var railRight = _profile.Settings.VerticalTabsRight;
         var railVisible = vertical && !collapsed && !_immersive;
-        AlwaysHideTabClose = _profile.Settings.AlwaysHideTabClose;
         HomeButton.Visibility = _profile.Settings.ShowHomeButton ? Visibility.Visible : Visibility.Collapsed;
         TabRailScroll.VerticalScrollBarVisibility = _profile.Settings.RailScrollbars
             ? ScrollBarVisibility.Auto
@@ -2077,11 +2098,61 @@ public partial class MainWindow : Window
     private void MenuProfiles_Click(object sender, RoutedEventArgs e) =>
         DeferSettings(SettingsSection.Profiles);
 
+    private void ProfileButton_Click(object sender, RoutedEventArgs e)
+    {
+        ProfileMenu.PlacementTarget = ProfileButton;
+        ProfileMenu.Placement = PlacementMode.Bottom;
+        ProfileMenu.IsOpen = true;
+        if (_tabs.Active?.WebView?.CoreWebView2 is { } core)
+            _ = RefreshGoogleAccountAsync(core, force: true);
+    }
+
+    private void ProfileGoogleSignIn_Click(object sender, RoutedEventArgs e) =>
+        _ = NewTabAsync("https://accounts.google.com/", false);
+
+    private void ProfileGoogleAccount_Click(object sender, RoutedEventArgs e) =>
+        _ = NewTabAsync("https://myaccount.google.com/", false);
+
+    private static readonly string[] GoogleSessionCookies =
+    {
+        "SID", "HSID", "SSID", "APISID", "SAPISID",
+        "__Secure-1PSID", "__Secure-3PSID", "__Secure-1PSIDTS", "__Secure-3PSIDTS"
+    };
+
+    private async Task RefreshGoogleAccountAsync(CoreWebView2 core, bool force = false)
+    {
+        try
+        {
+            var cookies = await core.CookieManager.GetCookiesAsync("https://accounts.google.com");
+            var signedIn = cookies.Any(c =>
+                GoogleSessionCookies.Contains(c.Name, StringComparer.Ordinal)
+                && !string.IsNullOrEmpty(c.Value));
+            if (!force && signedIn == _googleSignedIn) return;
+            _googleSignedIn = signedIn;
+            ProfileBadgeText.Text = signedIn ? "G" : "V";
+            ProfileGoogleSignInItem.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
+            ProfileGoogleAccountItem.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
+            ProfileHeaderItem.Header = signedIn
+                ? "Conta Google conectada"
+                : "Perfil do Velar";
+            ProfileButton.ToolTip = signedIn
+                ? "Conta Google conectada neste perfil"
+                : "Entrar com o Google neste perfil";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            // Without a live WebView2 the badge keeps its previous state.
+        }
+    }
+
     private async void MenuImportProfile_Click(object sender, RoutedEventArgs e)
     {
         var core = _tabs.Active?.WebView?.CoreWebView2;
         var result = await BrowserProfileImporter.RunAsync(_profile, core, force: true);
         StatusText.Text = result;
+        BookmarksBarList.Items.Refresh();
+        BookmarksList.Items.Refresh();
+        _ = BackfillBookmarkIconsAsync();
     }
 
     private async Task AutoImportProfileAsync()
@@ -2094,6 +2165,7 @@ public partial class MainWindow : Window
         if (string.IsNullOrEmpty(result)) return;
         BookmarksBarList.Items.Refresh();
         UpdateBookmarkButton();
+        _ = BackfillBookmarkIconsAsync();
     }
 
     private void TabMode_Click(object sender, RoutedEventArgs e)
@@ -2749,13 +2821,8 @@ public partial class MainWindow : Window
     private void DeferSettings(SettingsSection section) =>
         _ = Dispatcher.BeginInvoke(new Action(() => OpenSettings(section)));
 
-    private void MenuAbout_Click(object sender, RoutedEventArgs e)
-    {
-        MessageBox.Show(this,
-            "Velar Browser 1.1\n\nNavegador leve com WebView2, escudo de privacidade, abas laterais e economia de RAM.\n" +
-            "Filtros: EasyList + EasyPrivacy (GPL-3.0).\n\nSem telemetria. Sem conta. Seus dados ficam no seu computador.",
-            "Sobre o Velar", MessageBoxButton.OK, MessageBoxImage.Information);
-    }
+    private void MenuAbout_Click(object sender, RoutedEventArgs e) =>
+        DeferSettings(SettingsSection.About);
 
     private void ClosePanel_Click(object sender, RoutedEventArgs e) => PanelHost.Visibility = Visibility.Collapsed;
 
