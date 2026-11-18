@@ -612,6 +612,7 @@ public sealed partial class ExtensionService
         var id = ParseExtensionId(urlOrId)
                  ?? throw new ArgumentException("Informe o link da Chrome Web Store ou o ID de 32 letras da extensão.");
         var crx = await DownloadCrxAsync(id);
+        VerifyCrxSignature(crx, id);
         var folder = Path.Combine(Root, id);
         if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
         Directory.CreateDirectory(folder);
@@ -826,6 +827,106 @@ public sealed partial class ExtensionService
         if (headerLength <= 0 || 12 + headerLength > crx.Length) return null;
         var proof = ReadProtobufField(crx.AsSpan(12, headerLength), 2);
         return proof is null ? null : ReadProtobufField(proof, 1);
+    }
+
+    // Store packages are signed over the whole payload. Rejecting anything whose signature
+    // does not verify, or whose key does not hash to the requested id, keeps a tampered or
+    // substituted download from reaching the extension folder.
+    public static void VerifyCrxSignature(byte[] crx, string expectedId)
+    {
+        if (crx.Length < 16 || crx[0] != 'C' || crx[1] != 'r' || crx[2] != '2' || crx[3] != '4')
+        {
+            throw new InvalidDataException("Arquivo CRX inválido.");
+        }
+        var version = BitConverter.ToUInt32(crx, 4);
+        if (version == 3)
+        {
+            var headerLength = (int)BitConverter.ToUInt32(crx, 8);
+            if (headerLength <= 0 || 12 + headerLength >= crx.Length)
+            {
+                throw new InvalidDataException("Cabeçalho CRX3 inconsistente.");
+            }
+            var header = crx.AsSpan(12, headerLength);
+            var payload = crx.AsSpan(12 + headerLength);
+            var signedData = ReadProtobufField(header, 10000)
+                             ?? throw new InvalidOperationException("O pacote não traz os dados assinados do CRX3.");
+            var crxId = ReadProtobufField(signedData, 1);
+            // Chromium signs the prefix, signed_header_data and archive; the key proofs are
+            // not part of the signed bytes. The context is exactly 16 bytes and ends in NUL.
+            var prefix = Encoding.ASCII.GetBytes("CRX3 SignedData\0");
+            var preimage = new byte[prefix.Length + 4 + signedData.Length + payload.Length];
+            prefix.CopyTo(preimage, 0);
+            BitConverter.TryWriteBytes(preimage.AsSpan(prefix.Length, 4), (uint)signedData.Length);
+            signedData.CopyTo(preimage.AsSpan(prefix.Length + 4));
+            payload.CopyTo(preimage.AsSpan(prefix.Length + 4 + signedData.Length));
+            foreach (var proof in ReadProtobufFields(header, 2))
+            {
+                var key = ReadProtobufField(proof, 1);
+                var signature = ReadProtobufField(proof, 2);
+                if (key is null || signature is null) continue;
+                if (!string.Equals(ComputeExtensionId(key), expectedId, StringComparison.OrdinalIgnoreCase)) continue;
+                if (crxId is null || !crxId.AsSpan().SequenceEqual(SHA256.HashData(key).AsSpan(0, 16))) continue;
+                if (VerifyRsa(key, signature, preimage, HashAlgorithmName.SHA256)) return;
+            }
+            throw new InvalidOperationException(
+                "A assinatura do pacote não corresponde à extensão pedida.");
+        }
+        if (version == 2)
+        {
+            var keyLength = (int)BitConverter.ToUInt32(crx, 8);
+            var signatureLength = (int)BitConverter.ToUInt32(crx, 12);
+            if (keyLength <= 0 || signatureLength <= 0 || 16 + keyLength + signatureLength >= crx.Length)
+            {
+                throw new InvalidDataException("Cabeçalho CRX2 inconsistente.");
+            }
+            var key = crx.AsSpan(16, keyLength);
+            var signature = crx.AsSpan(16 + keyLength, signatureLength);
+            if (!string.Equals(ComputeExtensionId(key.ToArray()), expectedId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("A assinatura do pacote não corresponde à extensão pedida.");
+            }
+            var payload = crx.AsSpan(16 + keyLength + signatureLength).ToArray();
+            if (VerifyRsa(key.ToArray(), signature.ToArray(), payload, HashAlgorithmName.SHA1)) return;
+            throw new InvalidOperationException("A assinatura do pacote não confere.");
+        }
+        throw new InvalidDataException($"Versão de CRX não suportada: {version}.");
+    }
+
+    private static bool VerifyRsa(byte[] key, byte[] signature, byte[] data, HashAlgorithmName hash)
+    {
+        try
+        {
+            using var rsa = RSA.Create();
+            rsa.ImportSubjectPublicKeyInfo(key, out _);
+            return rsa.VerifyData(data, signature, hash, RSASignaturePadding.Pkcs1);
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
+    }
+
+    private static List<byte[]> ReadProtobufFields(ReadOnlySpan<byte> data, int wanted)
+    {
+        var results = new List<byte[]>();
+        var offset = 0;
+        while (offset < data.Length)
+        {
+            if (!TryReadVarint(data, ref offset, out var tag)) break;
+            var wire = (int)(tag & 7);
+            var number = (int)(tag >> 3);
+            if (wire == 0)
+            {
+                if (!TryReadVarint(data, ref offset, out _)) break;
+                continue;
+            }
+            if (wire != 2 || !TryReadVarint(data, ref offset, out var length)) break;
+            var size = (int)length;
+            if (size < 0 || offset + size > data.Length) break;
+            if (number == wanted) results.Add(data.Slice(offset, size).ToArray());
+            offset += size;
+        }
+        return results;
     }
 
     private static byte[]? ReadProtobufField(ReadOnlySpan<byte> data, int wanted)
