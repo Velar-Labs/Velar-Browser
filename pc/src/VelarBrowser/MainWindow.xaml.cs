@@ -509,15 +509,9 @@ public partial class MainWindow : Window
         _downloads.Attach(core);
         _ = core.AddScriptToExecuteOnDocumentCreatedAsync(
             "(function(){window.__VELAR__ = " + BuildNewTabConfigJson() + ";})();");
-        _ = core.AddScriptToExecuteOnDocumentCreatedAsync(
-            "(function(){document.addEventListener('keydown',function(e){" +
-            "if(e.defaultPrevented||e.isComposing||e.repeat)return;" +
-            "var ctrl=e.ctrlKey&&!e.altKey&&!e.metaKey,k=e.key;" +
-            "var hit=ctrl&&(k==='l'||k==='t'||k==='w'||k==='r'||k==='d'||k===','||k==='Tab'||k==='e'||k==='+'||k==='='||k==='-'||k==='0');" +
-            "if(!(hit||(k==='F11'&&!ctrl&&!e.altKey)))return;" +
-            "e.preventDefault();e.stopPropagation();" +
-            "window.chrome.webview.postMessage({type:'velar-shortcut',key:k,ctrl:ctrl,shift:e.shiftKey});" +
-            "},true);})();");
+        // The control forwards real browser accelerators into WPF key events, so shortcuts
+        // come from actual keyboard input instead of page messages a site could fake.
+        view.PreviewKeyDown += (_, e) => OnWebViewKeyDown(tab, e);
         _ = core.AddScriptToExecuteOnDocumentCreatedAsync(PasswordScript);
         _ = core.AddScriptToExecuteOnDocumentCreatedAsync(LanguageScript);
         core.FaviconChanged += (_, _) => _ = LoadFaviconAsync(tab, core);
@@ -751,7 +745,13 @@ public partial class MainWindow : Window
                 using var doc = JsonDocument.Parse(e.WebMessageAsJson);
                 var root = doc.RootElement;
                 if (!root.TryGetProperty("type", out var type)) return;
-                switch (type.GetString())
+                // Any page can post to chrome.webview and only the internal pages may drive
+                // the browser UI or settings. Sites still send password offers and language
+                // hints, which carry their own data and are handled below.
+                var command = type.GetString();
+                var trusted = IsInternal(e.Source) || IsInternal(tab.Url) || IsInternal(core.Source);
+                if (!trusted && command is not ("velar-credential-offer" or "velar-lang")) return;
+                switch (command)
                 {
                     case "velar-open":
                         if (ReadHttpUrl(root, "url") is { } openUrl)
@@ -793,13 +793,6 @@ public partial class MainWindow : Window
                             ApplyPreference(pref.Key, pref.Value);
                         }
                         break;
-                    case "velar-shortcut":
-                        if (ReferenceEquals(_tabs.Active, tab) && ReadShortcut(root) is { } shortcut)
-                        {
-                            if (shortcut.Key == Key.F11) ToggleWindowFullscreen();
-                            else TryShortcut(shortcut.Key, shortcut.Ctrl, shortcut.Shift);
-                        }
-                        break;
                 }
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException
@@ -825,29 +818,20 @@ public partial class MainWindow : Window
         return (key.GetString() ?? "", value.GetString() ?? "");
     }
 
-    private static (Key Key, bool Ctrl, bool Shift)? ReadShortcut(JsonElement root)
+    private void OnWebViewKeyDown(BrowserTab tab, KeyEventArgs e)
     {
-        if (!root.TryGetProperty("key", out var name) || name.ValueKind != JsonValueKind.String) return null;
-        var key = name.GetString() switch
+        if (!ReferenceEquals(_tabs.Active, tab)) return;
+        if (TryShortcut(e.Key)) e.Handled = true;
+        else if (e.Key == Key.F5)
         {
-            "l" => Key.L,
-            "t" => Key.T,
-            "w" => Key.W,
-            "r" => Key.R,
-            "d" => Key.D,
-            "," => Key.OemComma,
-            "Tab" => Key.Tab,
-            "e" => Key.E,
-            "F11" => Key.F11,
-            "+" or "=" => Key.OemPlus,
-            "-" => Key.OemMinus,
-            "0" => Key.D0,
-            _ => Key.None
-        };
-        if (key == Key.None) return null;
-        var ctrl = root.TryGetProperty("ctrl", out var c) && c.ValueKind == JsonValueKind.True;
-        var shift = root.TryGetProperty("shift", out var s) && s.ValueKind == JsonValueKind.True;
-        return (key, ctrl, shift);
+            ReloadActive();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F11)
+        {
+            ToggleWindowFullscreen();
+            e.Handled = true;
+        }
     }
 
     private void ApplyPreference(string key, string value)
