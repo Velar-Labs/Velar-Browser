@@ -68,9 +68,29 @@ object Downloads {
             Regex("filename=\"?([^\";]+)\"?", RegexOption.IGNORE_CASE)
                 .find(it)?.groupValues?.getOrNull(1)
         }
-        if (!fromHeader.isNullOrBlank()) return fromHeader
-        val pathName = Uri.parse(url).lastPathSegment
-        if (!pathName.isNullOrBlank() && pathName.contains('.')) return pathName
-        return URLUtil.guessFileName(url, contentDisposition, mimeType)
+        val name = if (!fromHeader.isNullOrBlank()) {
+            fromHeader
+        } else {
+            val pathName = Uri.parse(url).lastPathSegment
+            if (!pathName.isNullOrBlank() && pathName.contains('.')) pathName
+            else URLUtil.guessFileName(url, contentDisposition, mimeType)
+        }
+        return sanitizeFileName(name)
+    }
+
+    // The server picks this name, so it must not be able to escape the Downloads
+    // folder or create hidden/unusual files.
+    internal fun sanitizeFileName(raw: String): String {
+        var name = raw.replace('\\', '/').substringAfterLast('/')
+        name = name.replace(Regex("[\\u0000-\\u001F\\u007F]"), "")
+        name = name.replace(Regex("[<>:\"|?*]"), "_")
+        name = name.trim().trimEnd('.', ' ')
+        if (name.isEmpty() || name == "." || name == "..") return "download"
+        if (name.length > 150) {
+            val dot = name.lastIndexOf('.')
+            val extension = if (dot > 0 && name.length - dot <= 12) name.substring(dot) else ""
+            name = name.substring(0, 150 - extension.length).trimEnd('.', ' ') + extension
+        }
+        return name
     }
 }

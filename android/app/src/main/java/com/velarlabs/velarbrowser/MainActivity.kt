@@ -42,6 +42,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.SwitchCompat
 import androidx.webkit.WebViewAssetLoader
 import com.velarlabs.velarbrowser.core.BrowserTab
+import com.velarlabs.velarbrowser.core.ExternalLinks
 import com.velarlabs.velarbrowser.core.TabManager
 import com.velarlabs.velarbrowser.core.UrlResolver
 import com.velarlabs.velarbrowser.data.BrowserDatabase
@@ -455,10 +456,33 @@ class MainActivity : AppCompatActivity() {
 
     private fun openExternal(url: String): Boolean {
         return try {
-            val intent = if (url.startsWith("intent:", true)) {
-                Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+            val intent: Intent
+            if (url.startsWith("intent:", true)) {
+                if (!ExternalLinks.isAllowedIntentUrl(url)) {
+                    Toast.makeText(this, "Este link externo não é permitido", Toast.LENGTH_SHORT).show()
+                    return true
+                }
+                intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+                // A page must not choose the receiving component or attach data grants.
+                val grants = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                if (intent.component != null ||
+                    intent.selector != null ||
+                    intent.`package` != null ||
+                    intent.flags and grants != 0
+                ) {
+                    Toast.makeText(this, "Este link externo não é permitido", Toast.LENGTH_SHORT).show()
+                    return true
+                }
+                if (intent.action == null) intent.action = Intent.ACTION_VIEW
+                intent.addCategory(Intent.CATEGORY_BROWSABLE)
+                if (intent.resolveActivity(packageManager) == null) {
+                    Toast.makeText(this, "Nenhum app pode abrir este link", Toast.LENGTH_SHORT).show()
+                    return true
+                }
             } else {
-                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
             }
             startActivity(intent)
             true
