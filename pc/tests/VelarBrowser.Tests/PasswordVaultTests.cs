@@ -27,6 +27,16 @@ public class PasswordVaultTests : IDisposable
     }
 
     [Fact]
+    public void Subdomain_credential_does_not_match_parent_host()
+    {
+        var vault = new PasswordVaultService(Path.Combine(_root, "passwords.dat"));
+        vault.Set("https://login.example.com/", "ana", "um");
+        Assert.Null(vault.FindForHost("example.com"));
+        Assert.NotNull(vault.FindForHost("login.example.com"));
+        Assert.NotNull(vault.FindForHost("outro.login.example.com"));
+    }
+
+    [Fact]
     public void Set_updates_existing_username_and_clear_since_filters()
     {
         var vault = new PasswordVaultService(Path.Combine(_root, "passwords.dat"));

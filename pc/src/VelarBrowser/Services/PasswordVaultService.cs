@@ -115,12 +115,13 @@ public sealed class PasswordVaultService
             var exact = _entries.FirstOrDefault(e =>
                 string.Equals(NormalizeHost(e.Host), normalized, StringComparison.OrdinalIgnoreCase));
             if (exact != null) return exact;
+            // A credential saved for example.com serves its subdomains, but a credential
+            // saved for a subdomain never leaks upward to the parent site.
             return _entries
                 .Where(e =>
                 {
                     var saved = NormalizeHost(e.Host);
-                    return normalized.EndsWith("." + saved, StringComparison.OrdinalIgnoreCase)
-                           || saved.EndsWith("." + normalized, StringComparison.OrdinalIgnoreCase);
+                    return normalized.EndsWith("." + saved, StringComparison.OrdinalIgnoreCase);
                 })
                 .OrderByDescending(e => e.Host.Length)
                 .FirstOrDefault();

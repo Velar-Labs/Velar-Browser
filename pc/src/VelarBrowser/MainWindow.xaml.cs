@@ -658,11 +658,6 @@ public partial class MainWindow : Window
                 {
                     _profile.AddHistory(tab.Url!, tab.Title);
                     HistoryList.Items.Refresh();
-                    if (_profile.Settings.SavePasswords &&
-                        _passwords.FindForHost(UrlResolver.HostKey(tab.Url)) is not null)
-                    {
-                        _ = AutofillSavedPasswordAsync(tab, core);
-                    }
                     // Run the profile import only after the page settled: doing it while the
                     // first navigation starts keeps the UI thread busy and delays the paint.
                     _ = AutoImportProfileAsync();
@@ -2254,26 +2249,8 @@ public partial class MainWindow : Window
 
     private void PasswordSaveDismiss_Click(object sender, RoutedEventArgs e) => HidePasswordSaveBar();
 
-    private async Task AutofillSavedPasswordAsync(BrowserTab tab, CoreWebView2 core)
-    {
-        if (_passwords.FindForHost(UrlResolver.HostKey(tab.Url)) is not { } saved) return;
-        await Task.Delay(800);
-        try
-        {
-            if (!ReferenceEquals(tab.WebView?.CoreWebView2, core)) return;
-            await core.ExecuteScriptAsync(
-                "window.__velarFill && window.__velarFill(" +
-                JsonSerializer.Serialize(saved.Username) + "," +
-                JsonSerializer.Serialize(saved.Password) + ");");
-        }
-        catch (Exception ex) when (ex is InvalidOperationException
-                                       or System.Runtime.InteropServices.COMException
-                                       or ObjectDisposedException)
-        {
-            // The tab was closed or the page has no login form.
-        }
-    }
-
+    // Saved credentials only reach a page through the context menu item, so a site can
+    // never get a login prefilled without the person asking for it.
     private async void FillSavedPasswordAsync(CoreWebView2 core, SavedPassword saved)
     {
         try
