@@ -78,6 +78,15 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _memoryTimer;
     private readonly DispatcherTimer _hibernateTimer;
     private readonly SettingsSection? _startupSection;
+    private readonly string? _initialUrl;
+    private readonly bool _initialPrivate;
+    private readonly CoreWebView2Environment? _sharedEnvironment;
+    private readonly bool _isPrimaryWindow;
+    private static int _openWindows;
+    private BrowserTab? _tearTab;
+    private Point _tearOrigin;
+    private bool _tearArmed;
+    private bool _windowCounted;
     private string _historyFilter = "";
     private string _bookmarkFilter = "";
     private CoreWebView2Environment? _publicEnv;
@@ -115,7 +124,9 @@ public partial class MainWindow : Window
         set => SetValue(AlwaysHideTabCloseProperty, value);
     }
 
-    public MainWindow(ProfileStore profile, RuleStore rules, ThemeService theme, SettingsSection? startupSection = null)
+    public MainWindow(ProfileStore profile, RuleStore rules, ThemeService theme,
+        SettingsSection? startupSection = null, string? initialUrl = null,
+        CoreWebView2Environment? sharedEnvironment = null, bool initialPrivate = false)
     {
         InitializeComponent();
         _profile = profile;
@@ -123,6 +134,13 @@ public partial class MainWindow : Window
         _rules = rules;
         _theme = theme;
         _startupSection = startupSection;
+        _initialUrl = initialUrl;
+        _initialPrivate = initialPrivate;
+        _sharedEnvironment = sharedEnvironment;
+        // A window created by tearing a tab off shares the profile, rules and theme but must
+        // not overwrite the main window's saved bounds or session when it closes.
+        _isPrimaryWindow = initialUrl is null && sharedEnvironment is null;
+        Interlocked.Increment(ref _openWindows);
         _shields = new ShieldService(rules, profile, OnBlocked);
         _cosmetics = new CosmeticInjector(rules);
 
@@ -140,6 +158,9 @@ public partial class MainWindow : Window
         ApplyTabLayout();
         ApplyBookmarksBar();
         RestoreWindowBounds();
+        PreviewMouseMove += Window_PreviewMouseMove;
+        PreviewMouseLeftButtonUp += (_, _) => EndTabTear();
+        LostMouseCapture += (_, _) => _tearArmed = false;
 
         HistoryList.ItemsSource = _profile.History;
         BookmarksList.ItemsSource = _profile.Bookmarks;
@@ -177,7 +198,12 @@ public partial class MainWindow : Window
     {
         var restored = 0;
         var custom = false;
-        if (_startupSection is null)
+        if (_initialUrl is { Length: > 0 } initial)
+        {
+            // A window opened by dragging a tab out lives on its own URL only.
+            await NewTabAsync(initial, _initialPrivate);
+        }
+        else if (_startupSection is null)
         {
             if (_profile.Settings.StartupMode == "session")
             {
@@ -265,13 +291,16 @@ public partial class MainWindow : Window
 
     private async Task<CoreWebView2Environment> GetEnvironmentAsync(bool isPrivate)
     {
-        if (!isPrivate)
+        if (isPrivate)
         {
-            return _publicEnv ??= await CoreWebView2Environment.CreateAsync(
-                null, AppPaths.WebView2, ExtensionService.CreateOptions());
+            _privateEnv ??= await PrivateEnvironment.CreateAsync();
+            return _privateEnv.Environment;
         }
-        _privateEnv ??= await PrivateEnvironment.CreateAsync();
-        return _privateEnv.Environment;
+        // Two windows in one process cannot create separate WebView2 environments over the
+        // same user data folder, so a torn-off window reuses the main window's environment.
+        if (_sharedEnvironment is not null) return _sharedEnvironment;
+        return _publicEnv ??= await CoreWebView2Environment.CreateAsync(
+            null, AppPaths.WebView2, ExtensionService.CreateOptions());
     }
 
     private async Task PrewarmEnvironmentAsync()
@@ -1008,6 +1037,7 @@ public partial class MainWindow : Window
         UpdateBookmarkButton();
         UpdateNavigationButtons();
         if (tab == null) return;
+        BringTabIntoView(tab);
         RefreshTranslateBar();
         tab.LastAccess = DateTime.UtcNow;
         LoadingBar.Visibility = tab.IsLoading ? Visibility.Visible : Visibility.Collapsed;
@@ -1789,7 +1819,70 @@ public partial class MainWindow : Window
         {
             Keyboard.ClearFocus();
             _tabs.Select(tab);
+            _tearTab = tab;
+            _tearOrigin = e.GetPosition(this);
+            _tearArmed = true;
+            // Capture keeps receiving moves after the pointer leaves the window, which is
+            // exactly when a tab is being pulled out to become its own window.
+            Mouse.Capture(this, CaptureMode.SubTree);
             e.Handled = true;
+        }
+    }
+
+    private void Window_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_tearArmed || _tearTab is not { } tab) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            EndTabTear();
+            return;
+        }
+        var point = e.GetPosition(this);
+        if (Math.Abs(point.X - _tearOrigin.X) < 6 && Math.Abs(point.Y - _tearOrigin.Y) < 6) return;
+        if (point.X >= 0 && point.Y >= 0 && point.X <= ActualWidth && point.Y <= ActualHeight) return;
+        EndTabTear();
+        DetachTab(tab);
+    }
+
+    private void EndTabTear()
+    {
+        _tearArmed = false;
+        _tearTab = null;
+        if (Mouse.Captured == this) Mouse.Capture(null);
+    }
+
+    private void DetachTab(BrowserTab tab)
+    {
+        var url = tab.WebView?.CoreWebView2?.Source;
+        if (string.IsNullOrWhiteSpace(url)) url = tab.Url;
+        if (string.IsNullOrWhiteSpace(url)) return;
+        var environment = tab.WebView?.CoreWebView2?.Environment ?? _publicEnv;
+        var position = PointToScreen(Mouse.GetPosition(this));
+        var work = SystemParameters.WorkArea;
+        var window = new MainWindow(_profile, _rules, _theme, null, url, environment, tab.IsPrivate)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = Math.Clamp(position.X - 160, work.Left, work.Right - 420),
+            Top = Math.Clamp(position.Y - 18, work.Top, work.Bottom - 320)
+        };
+        window.Show();
+        CloseTab(tab);
+        StatusText.Text = "Página aberta em uma nova janela.";
+    }
+
+    private void TabStrip_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is not ScrollViewer viewer) return;
+        viewer.ScrollToHorizontalOffset(viewer.HorizontalOffset - e.Delta);
+        e.Handled = true;
+    }
+
+    private void BringTabIntoView(BrowserTab tab)
+    {
+        if (TabStrip.Visibility != Visibility.Visible) return;
+        if (TabStrip.ItemContainerGenerator.ContainerFromItem(tab) is FrameworkElement container)
+        {
+            container.BringIntoView();
         }
     }
 
@@ -2752,22 +2845,24 @@ public partial class MainWindow : Window
             _clearOnExitDone = true;
         }
         _closing = true;
-        SaveWindowBounds();
+        if (_isPrimaryWindow)
+        {
+            SaveWindowBounds();
+            try
+            {
+                var restorable = _tabs.Tabs
+                    .Where(t => !t.IsPrivate && IsRestorable(t.Url))
+                    .ToList();
+                var activeIndex = restorable.FindIndex(t => ReferenceEquals(t, _tabs.Active));
+                _profile.SaveSession(restorable.Select(t => t.Url!), activeIndex);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The closing path never blocks the window from going away.
+            }
+        }
         _memoryTimer.Stop();
         _hibernateTimer.Stop();
-        _theme.Dispose();
-        try
-        {
-            var restorable = _tabs.Tabs
-                .Where(t => !t.IsPrivate && IsRestorable(t.Url))
-                .ToList();
-            var activeIndex = restorable.FindIndex(t => ReferenceEquals(t, _tabs.Active));
-            _profile.SaveSession(restorable.Select(t => t.Url!), activeIndex);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The closing path never blocks the window from going away.
-        }
         foreach (var tab in _tabs.Tabs)
         {
             var view = tab.WebView;
@@ -2778,10 +2873,17 @@ public partial class MainWindow : Window
         }
         try { _profile.Save(); } catch { }
         _privateEnv?.Dispose();
+        if (!_windowCounted)
+        {
+            _windowCounted = true;
+            // The theme owns a system-preference subscription shared by every window.
+            if (Interlocked.Decrement(ref _openWindows) == 0) _theme.Dispose();
+        }
     }
 
     private void RestoreWindowBounds()
     {
+        if (!_isPrimaryWindow) return;
         var s = _profile.Settings;
         if (!s.WindowBoundsSaved || s.WindowWidth < 640 || s.WindowHeight < 420) return;
         WindowStartupLocation = WindowStartupLocation.Manual;

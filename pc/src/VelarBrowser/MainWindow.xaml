@@ -26,6 +26,7 @@
         <DataTemplate x:Key="HorizontalTabTemplate">
             <Border x:Name="TabRoot" Height="28" MinWidth="112" MaxWidth="200"
                     Margin="0,4,4,0" Padding="8,0" CornerRadius="7"
+                    ToolTip="Arraste para fora da janela para abrir esta página em outra janela"
                     MouseLeftButtonDown="TabRoot_MouseLeftButtonDown"
                     PreviewMouseDown="TabRoot_PreviewMouseDown">
                 <Border.Style>
@@ -210,43 +211,6 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                    <Button Grid.Column="2" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets"
-                            FontSize="9" Width="20" Height="20" Padding="0" Tag="{Binding}"
-                            Panel.ZIndex="1"
-                            Click="TabClose_Click" ToolTip="Fechar aba">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                 Value="True">
-                                        <Setter Property="Visibility" Value="Hidden" />
-                                        <Setter Property="Width" Value="15" />
-                                        <Setter Property="Height" Value="15" />
-                                        <Setter Property="FontSize" Value="7" />
-                                        <Setter Property="Padding" Value="0" />
-                                        <Setter Property="HorizontalAlignment" Value="Right" />
-                                        <Setter Property="VerticalAlignment" Value="Top" />
-                                        <Setter Property="Margin" Value="0,-1,-1,0" />
-                                        <Setter Property="Background" Value="{DynamicResource PanelBg}" />
-                                        <Setter Property="ToolTip" Value="Fechar aba" />
-                                    </DataTrigger>
-                                    <MultiDataTrigger>
-                                        <MultiDataTrigger.Conditions>
-                                            <Condition Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                       Value="True" />
-                                            <Condition Binding="{Binding IsMouseOver, ElementName=TabRoot}"
-                                                       Value="True" />
-                                        </MultiDataTrigger.Conditions>
-                                        <Setter Property="Visibility" Value="Visible" />
-                                    </MultiDataTrigger>
-                                    <DataTrigger Binding="{Binding AlwaysHideTabClose, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                 Value="True">
-                                        <Setter Property="Visibility" Value="Hidden" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
                 </Grid>
             </Border>
         </DataTemplate>
@@ -279,36 +243,41 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <StackPanel x:Name="LogoPanel" Orientation="Horizontal" Margin="6,0,0,0">
-                        <Border Width="20" Height="20" CornerRadius="6" Background="{DynamicResource Accent}"
-                                Margin="2,0,6,0" VerticalAlignment="Center"
-                                Visibility="Collapsed" x:Name="LogoFallback">
-                            <TextBlock Text="V" Foreground="White" FontWeight="Bold" FontSize="11"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <Image x:Name="TitleLogo" Width="20" Height="20" Margin="2,0,6,0"
-                               VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
+                    <ScrollViewer Grid.Column="1" x:Name="TabStripHost"
+                                  HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                  PreviewMouseWheel="TabStrip_PreviewMouseWheel">
+                        <StackPanel x:Name="LogoPanel" Orientation="Horizontal" Margin="6,0,0,0">
+                            <Border Width="20" Height="20" CornerRadius="6" Background="{DynamicResource Accent}"
+                                    Margin="2,0,6,0" VerticalAlignment="Center"
+                                    Visibility="Collapsed" x:Name="LogoFallback">
+                                <TextBlock Text="V" Foreground="White" FontWeight="Bold" FontSize="11"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <Image x:Name="TitleLogo" Width="20" Height="20" Margin="2,0,6,0"
+                                   VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
 
-                        <Button x:Name="TabModeButton" Content="&#xE700;" FontFamily="Segoe MDL2 Assets"
-                                FontSize="12" Width="26" Height="26" VerticalAlignment="Center"
-                                Style="{StaticResource IconButton}" Click="TabMode_Click"
-                                AutomationProperties.Name="Alternar abas laterais"
-                                ToolTip="Ativar ou desativar abas laterais (Ctrl+Shift+E)" />
+                            <Button x:Name="TabModeButton" Content="&#xE700;" FontFamily="Segoe MDL2 Assets"
+                                    FontSize="12" Width="26" Height="26" VerticalAlignment="Center"
+                                    Style="{StaticResource IconButton}" Click="TabMode_Click"
+                                    AutomationProperties.Name="Alternar abas laterais"
+                                    ToolTip="Ativar ou desativar abas laterais (Ctrl+Shift+E)" />
 
-                        <ItemsControl x:Name="TabStrip" VerticalAlignment="Stretch"
-                                      ItemTemplate="{StaticResource HorizontalTabTemplate}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Horizontal" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                        </ItemsControl>
+                            <ItemsControl x:Name="TabStrip" VerticalAlignment="Stretch"
+                                          ItemTemplate="{StaticResource HorizontalTabTemplate}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
 
-                        <Button x:Name="NewTabButton" Content="+" FontSize="17" Width="26" Height="26"
-                                Margin="2,0,0,0" VerticalAlignment="Center"
-                                Style="{StaticResource IconButton}" Click="NewTab_Click"
-                                ToolTip="Nova aba (Ctrl+T)" />
-                    </StackPanel>
+                            <Button x:Name="NewTabButton" Content="+" FontSize="17" Width="26" Height="26"
+                                    Margin="2,0,0,0" VerticalAlignment="Center"
+                                    Style="{StaticResource IconButton}" Click="NewTab_Click"
+                                    ToolTip="Nova aba (Ctrl+T)" />
+                        </StackPanel>
+                    </ScrollViewer>
 
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
                         <Button Style="{StaticResource WindowButton}" Content="&#xE921;"
