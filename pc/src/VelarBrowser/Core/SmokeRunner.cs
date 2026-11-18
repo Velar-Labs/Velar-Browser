@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using VelarBrowser.Blocking;
+using VelarBrowser.Services;
 using VelarBrowser.Storage;
 
 namespace VelarBrowser.Core;
@@ -27,12 +28,16 @@ public sealed class SmokeReport
     public long RamMb { get; set; }
     public string Screenshot { get; set; } = "";
     public string PackDirectory { get; set; } = "";
+    public int TranslatedTexts { get; set; }
+    public int TranslateFailedBatches { get; set; }
+    public string? TranslateScreenshot { get; set; }
     public DateTimeOffset CapturedAt { get; set; } = DateTimeOffset.Now;
 }
 
 public static class SmokeRunner
 {
-    public static async Task<bool> RunAsync(string url, string outputDirectory, string? packDirectory)
+    public static async Task<bool> RunAsync(string url, string outputDirectory, string? packDirectory,
+        string? translateTarget = null)
     {
         Directory.CreateDirectory(outputDirectory);
         var stopwatch = Stopwatch.StartNew();
@@ -97,6 +102,28 @@ public static class SmokeRunner
                 await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream);
             }
 
+            var translatedTexts = 0;
+            var failedBatches = 0;
+            string? translateScreenshot = null;
+            if (translateTarget is { Length: > 0 } target && TranslateService.Supports(finalUrl))
+            {
+                await core.ExecuteScriptAsync(PageTranslationScript.Build("smoke-" + Guid.NewGuid().ToString("N")));
+                var raw = await core.ExecuteScriptAsync(PageTranslationScript.Begin());
+                var texts = ReadCollectedTexts(raw);
+                if (texts.Length > 0)
+                {
+                    using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+                    var result = await TranslateService.TranslateAsync(texts, target, cancel.Token);
+                    translatedTexts = result.Texts.Count(t => !string.IsNullOrEmpty(t));
+                    failedBatches = result.FailedBatches;
+                    await core.ExecuteScriptAsync(PageTranslationScript.Apply(0, result.Texts));
+                    await Task.Delay(1200);
+                    translateScreenshot = Path.Combine(outputDirectory, "smoke-translated.png");
+                    await using var translatedStream = File.Create(translateScreenshot);
+                    await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, translatedStream);
+                }
+            }
+
             var report = new SmokeReport
             {
                 Url = url,
@@ -113,7 +140,10 @@ public static class SmokeRunner
                 ElapsedMs = stopwatch.ElapsedMilliseconds,
                 RamMb = Process.GetCurrentProcess().WorkingSet64 / (1024 * 1024),
                 Screenshot = screenshot,
-                PackDirectory = packDir
+                PackDirectory = packDir,
+                TranslatedTexts = translatedTexts,
+                TranslateFailedBatches = failedBatches,
+                TranslateScreenshot = translateScreenshot
             };
             await File.WriteAllTextAsync(
                 Path.Combine(outputDirectory, "smoke.json"),
@@ -127,6 +157,25 @@ public static class SmokeRunner
             host.Children.Remove(web);
             web.Dispose();
             window.Close();
+        }
+    }
+
+    private static string[] ReadCollectedTexts(string raw)
+    {
+        if (string.IsNullOrEmpty(raw) || raw == "null") return Array.Empty<string>();
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            if (!doc.RootElement.TryGetProperty("texts", out var texts)
+                || texts.ValueKind != JsonValueKind.Array) return Array.Empty<string>();
+            return texts.EnumerateArray()
+                .Where(t => t.ValueKind == JsonValueKind.String)
+                .Select(t => t.GetString() ?? "")
+                .ToArray();
+        }
+        catch (JsonException)
+        {
+            return Array.Empty<string>();
         }
     }
 }

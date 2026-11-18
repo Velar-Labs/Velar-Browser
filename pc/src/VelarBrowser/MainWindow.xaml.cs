@@ -481,18 +481,133 @@ public partial class MainWindow : Window
         }
     }
 
-    private void NavigateTranslation(BrowserTab tab, CoreWebView2 core, string translatedUrl)
+    // Translates the text already on the page. Keeping the same document means no
+    // translate.goog wrapper, no blank band and no Google "unusual traffic" page.
+    private async Task StartTranslationAsync(BrowserTab tab, CoreWebView2 core, string target)
     {
-        if (!ReferenceEquals(tab.WebView?.CoreWebView2, core)) return;
+        if (!TranslateService.Supports(core.Source ?? tab.Url))
+        {
+            StatusText.Text = "Esta página não pode ser traduzida.";
+            return;
+        }
+        tab.TranslateDismissed = true;
+        StatusText.Text = "Traduzindo a página…";
+        if (ReferenceEquals(_tabs.Active, tab))
+        {
+            TranslateHint.Text = "Traduzindo a página…";
+            TranslateNowButton.IsEnabled = false;
+            TranslateNowButton.Content = "Traduzindo…";
+            TranslateBar.Visibility = Visibility.Visible;
+        }
         try
         {
-            core.Navigate(translatedUrl);
-            StatusText.Text = "Traduzindo a página…";
+            var raw = await core.ExecuteScriptAsync(PageTranslationScript.Begin());
+            var collected = ParseCollectedText(raw);
+            if (collected is null || collected.Texts.Length == 0)
+            {
+                if (!ReferenceEquals(tab.WebView?.CoreWebView2, core)) return;
+                tab.TranslateDismissed = false;
+                StatusText.Text = "Não há texto nesta página para traduzir.";
+                if (ReferenceEquals(_tabs.Active, tab)) RefreshTranslateBar();
+                return;
+            }
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            var result = await TranslateService.TranslateAsync(collected.Texts, target, cancel.Token);
+            if (!ReferenceEquals(tab.WebView?.CoreWebView2, core)) return;
+            await core.ExecuteScriptAsync(PageTranslationScript.Apply(collected.Start, result.Texts));
+            tab.TranslatedTo = target;
+            tab.TranslateDismissed = false;
+            StatusText.Text = result.FailedBatches == 0
+                ? "Página traduzida para " + LanguageName(target) + "."
+                : "Tradução parcial: parte do texto não pôde ser traduzida.";
+            if (ReferenceEquals(_tabs.Active, tab)) RefreshTranslateBar();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException
+                                       or System.Runtime.InteropServices.COMException
+                                       or JsonException
+                                       or TaskCanceledException)
+        {
+            if (!ReferenceEquals(tab.WebView?.CoreWebView2, core)) return;
+            tab.TranslateDismissed = false;
+            StatusText.Text = "Não foi possível traduzir esta página.";
+            if (ReferenceEquals(_tabs.Active, tab)) RefreshTranslateBar();
+        }
+    }
+
+    private async Task RestoreTranslationAsync(BrowserTab tab, CoreWebView2 core)
+    {
+        tab.TranslatedTo = null;
+        tab.TranslateDismissed = false;
+        try
+        {
+            await core.ExecuteScriptAsync(PageTranslationScript.Restore());
         }
         catch (Exception ex) when (ex is InvalidOperationException
                                        or System.Runtime.InteropServices.COMException)
         {
-            StatusText.Text = "Não foi possível traduzir esta página.";
+            // The tab can close while the original text is being written back.
+        }
+        StatusText.Text = "Mostrando a página original.";
+        if (ReferenceEquals(_tabs.Active, tab)) RefreshTranslateBar();
+    }
+
+    private sealed record CollectedText(int Start, string[] Texts);
+
+    private static CollectedText? ParseCollectedText(string raw)
+    {
+        if (string.IsNullOrEmpty(raw) || raw == "null") return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            if (!root.TryGetProperty("texts", out var texts) || texts.ValueKind != JsonValueKind.Array)
+                return null;
+            var start = root.TryGetProperty("start", out var startElement)
+                        && startElement.TryGetInt32(out var startValue) ? startValue : 0;
+            var list = new List<string>();
+            foreach (var item in texts.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String) list.Add(item.GetString() ?? "");
+            }
+            return new CollectedText(start, list.ToArray());
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // New text from infinite scroll and single-page apps comes in batches, throttled by the
+    // injected observer. The token is compared so a random page cannot use the browser as a
+    // translation proxy.
+    private async Task TranslateMoreAsync(BrowserTab tab, CoreWebView2 core, JsonElement root)
+    {
+        if (!root.TryGetProperty("id", out var idElement) || !idElement.TryGetInt32(out var id)) return;
+        if (!root.TryGetProperty("texts", out var textsElement)
+            || textsElement.ValueKind != JsonValueKind.Array) return;
+        if (tab.TranslatedTo is not { } target) return;
+        var texts = new List<string>();
+        foreach (var item in textsElement.EnumerateArray())
+        {
+            if (texts.Count >= 80) break;
+            var text = item.ValueKind == JsonValueKind.String ? item.GetString() ?? "" : "";
+            if (text.Length > TranslateService.MaxTextLength) text = "";
+            texts.Add(text);
+        }
+        if (texts.Count == 0) return;
+        try
+        {
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            var result = await TranslateService.TranslateAsync(texts, target, cancel.Token);
+            if (!ReferenceEquals(tab.WebView?.CoreWebView2, core)) return;
+            await core.ExecuteScriptAsync(PageTranslationScript.ApplyMore(id, result.Texts));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException
+                                       or System.Runtime.InteropServices.COMException
+                                       or TaskCanceledException)
+        {
+            // The tab navigated or closed before the new text was applied.
         }
     }
 
@@ -516,6 +631,7 @@ public partial class MainWindow : Window
         view.PreviewKeyDown += (_, e) => OnWebViewKeyDown(tab, e);
         _ = core.AddScriptToExecuteOnDocumentCreatedAsync(PasswordScript);
         _ = core.AddScriptToExecuteOnDocumentCreatedAsync(LanguageScript);
+        _ = core.AddScriptToExecuteOnDocumentCreatedAsync(PageTranslationScript.Build(tab.TranslateToken));
         core.FaviconChanged += (_, _) => _ = LoadFaviconAsync(tab, core);
         core.ContextMenuRequested += (_, args) =>
         {
@@ -531,12 +647,21 @@ public partial class MainWindow : Window
                         Dispatcher.BeginInvoke(new Action(() => FillSavedPasswordAsync(core, saved)));
                     args.MenuItems.Add(fill);
                 }
-                if (TranslateService.ToPortuguese(pageUri) is { } translated)
+                if (tab.TranslatedTo != null)
+                {
+                    var restore = core.Environment.CreateContextMenuItem(
+                        "Mostrar página original", null, CoreWebView2ContextMenuItemKind.Command);
+                    restore.CustomItemSelected += (_, _) =>
+                        Dispatcher.BeginInvoke(new Action(() => _ = RestoreTranslationAsync(tab, core)));
+                    args.MenuItems.Add(restore);
+                }
+                else if (TranslateService.Supports(pageUri))
                 {
                     var item = core.Environment.CreateContextMenuItem(
-                        "Traduzir para o português", null, CoreWebView2ContextMenuItemKind.Command);
+                        "Traduzir esta página", null, CoreWebView2ContextMenuItemKind.Command);
                     item.CustomItemSelected += (_, _) =>
-                        Dispatcher.BeginInvoke(new Action(() => NavigateTranslation(tab, core, translated)));
+                        Dispatcher.BeginInvoke(new Action(() =>
+                            _ = StartTranslationAsync(tab, core, _profile.Settings.TranslateTarget)));
                     args.MenuItems.Add(item);
                 }
             }
@@ -556,6 +681,7 @@ public partial class MainWindow : Window
             tab.Url = args.Uri;
             tab.DetectedLang = null;
             tab.TranslateDismissed = false;
+            tab.TranslatedTo = null;
             if (tab.IsActive)
             {
                 LoadingBar.Visibility = Visibility.Visible;
@@ -747,7 +873,8 @@ public partial class MainWindow : Window
                 // hints, which carry their own data and are handled below.
                 var command = type.GetString();
                 var trusted = IsInternal(e.Source) || IsInternal(tab.Url) || IsInternal(core.Source);
-                if (!trusted && command is not ("velar-credential-offer" or "velar-lang")) return;
+                if (!trusted && command is not ("velar-credential-offer" or "velar-lang"
+                                                or "velar-translate-more")) return;
                 switch (command)
                 {
                     case "velar-open":
@@ -783,6 +910,12 @@ public partial class MainWindow : Window
                         break;
                     case "velar-lang":
                         OfferTranslation(tab, core, ReadString(root, "lang"));
+                        break;
+                    case "velar-translate-more":
+                        if (ReadString(root, "token") == tab.TranslateToken)
+                        {
+                            _ = TranslateMoreAsync(tab, core, root);
+                        }
                         break;
                     case "velar-pref":
                         if (ReadPreference(root) is { } pref)
@@ -2361,8 +2494,7 @@ public partial class MainWindow : Window
     {
         if (lang.Length == 0) return;
         var url = core.Source ?? tab.Url ?? "";
-        if (IsInternal(url)) return;
-        if (url.Contains(".translate.goog", StringComparison.OrdinalIgnoreCase)) return;
+        if (IsInternal(url) || tab.TranslatedTo != null) return;
         tab.DetectedLang = lang;
         if (ReferenceEquals(_tabs.Active, tab)) RefreshTranslateBar();
     }
@@ -2370,7 +2502,18 @@ public partial class MainWindow : Window
     private void RefreshTranslateBar()
     {
         TranslateBar.Visibility = Visibility.Collapsed;
+        TranslateNowButton.IsEnabled = true;
         if (_tabs.Active is not { } tab) return;
+        if (tab.TranslatedTo is { } translated)
+        {
+            if (tab.TranslateDismissed) return;
+            TranslateTitle.Text = "Página traduzida";
+            TranslateHint.Text = $"Traduzido para {LanguageName(translated)}. O endereço e o login do site continuam os mesmos.";
+            TranslateNowButton.Content = "Mostrar original";
+            TranslateBar.Visibility = Visibility.Visible;
+            return;
+        }
+        TranslateTitle.Text = "Traduzir esta página?";
         if (tab.DetectedLang is not { } lang || tab.TranslateDismissed) return;
         var primary = LanguageCode(lang);
         if (primary.Length == 0 || primary == "pt") return;
@@ -2385,22 +2528,30 @@ public partial class MainWindow : Window
 
     private void TranslateActiveTab(string target)
     {
-        if (_tabs.Active is not { } tab || tab.Url is not { } url) return;
-        if (TranslateService.ToLanguage(url, target) is not { } translated)
+        if (_tabs.Active is not { } tab || tab.WebView?.CoreWebView2 is not { } core) return;
+        if (!TranslateService.Supports(core.Source ?? tab.Url))
         {
             StatusText.Text = "Não foi possível traduzir esta página.";
             return;
         }
-        if (tab.WebView?.CoreWebView2 is { } core) NavigateTranslation(tab, core, translated);
-        tab.TranslateDismissed = true;
         TranslateBar.Visibility = Visibility.Collapsed;
+        _ = StartTranslationAsync(tab, core, target);
     }
 
-    private void TranslateNow_Click(object sender, RoutedEventArgs e) =>
+    private void TranslateNow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_tabs.Active is not { } tab) return;
+        if (tab.TranslatedTo != null)
+        {
+            if (tab.WebView?.CoreWebView2 is { } core) _ = RestoreTranslationAsync(tab, core);
+            return;
+        }
         TranslateActiveTab(_profile.Settings.TranslateTarget);
+    }
 
     private void TranslateDismiss_Click(object sender, RoutedEventArgs e)
     {
+        // Hiding the bar keeps the translation; the page is still translated, like Brave.
         if (_tabs.Active is { } tab) tab.TranslateDismissed = true;
         TranslateBar.Visibility = Visibility.Collapsed;
     }
@@ -2409,6 +2560,10 @@ public partial class MainWindow : Window
     {
         TranslateBar.Visibility = Visibility.Collapsed;
         if (_tabs.Active is not { } tab) return;
+        if (tab.TranslatedTo != null && tab.WebView?.CoreWebView2 is { } core)
+        {
+            _ = RestoreTranslationAsync(tab, core);
+        }
         var host = UrlResolver.HostKey(tab.Url);
         if (host.Length > 0 &&
             !_profile.Settings.NeverTranslateSites.Contains(host, StringComparer.OrdinalIgnoreCase))
@@ -2437,6 +2592,17 @@ public partial class MainWindow : Window
     private void TranslateMenu_Click(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu();
+        if (_tabs.Active is { TranslatedTo: not null } translatedTab)
+        {
+            var original = new MenuItem { Header = "Mostrar página original" };
+            original.Click += (_, _) =>
+            {
+                if (translatedTab.WebView?.CoreWebView2 is { } core)
+                    _ = RestoreTranslationAsync(translatedTab, core);
+            };
+            menu.Items.Add(original);
+            menu.Items.Add(new Separator());
+        }
         var choose = new MenuItem { Header = "Escolher outro idioma" };
         foreach (var (code, name) in TranslateTargets)
         {

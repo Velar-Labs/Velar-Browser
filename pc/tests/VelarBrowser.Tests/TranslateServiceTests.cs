@@ -6,39 +6,62 @@ namespace VelarBrowser.Tests;
 public class TranslateServiceTests
 {
     [Fact]
-    public void Builds_google_translate_proxy_for_http_urls()
+    public void Supports_public_http_pages_only()
     {
-        var translated = TranslateService.ToPortuguese("https://edition.cnn.com/world?x=1");
-        Assert.NotNull(translated);
-        Assert.StartsWith("https://edition-cnn-com.translate.goog/world", translated);
-        Assert.Contains("_x_tr_sl=auto", translated);
-        Assert.Contains("_x_tr_tl=pt", translated);
-        Assert.Contains("x=1", translated);
+        Assert.True(TranslateService.Supports("https://edition.cnn.com/world?x=1"));
+        Assert.True(TranslateService.Supports("http://example.org/page"));
+        Assert.False(TranslateService.Supports("https://velar.local/newtab.html"));
+        Assert.False(TranslateService.Supports("about:blank"));
+        Assert.False(TranslateService.Supports("not a url"));
+        Assert.False(TranslateService.Supports("https://localhost:8080/"));
+        Assert.False(TranslateService.Supports("https://edition-cnn-com.translate.goog/world"));
     }
 
     [Fact]
-    public void Ignores_already_translated_pages_and_other_schemes()
+    public void Parses_auto_source_pairs()
     {
-        Assert.Null(TranslateService.ToPortuguese("https://edition-cnn-com.translate.goog/world"));
-        Assert.Null(TranslateService.ToPortuguese("https://velar.local/newtab.html"));
-        Assert.Null(TranslateService.ToPortuguese("about:blank"));
-        Assert.Null(TranslateService.ToPortuguese("not a url"));
+        var parsed = TranslateService.ParseResponse("[['Olá mundo','en'],['Bom dia','en']]".Replace('\'', '"'));
+        Assert.NotNull(parsed);
+        Assert.Equal(new[] { "Olá mundo", "Bom dia" }, parsed);
     }
 
     [Fact]
-    public void Builds_proxy_for_the_requested_target_language()
+    public void Parses_plain_string_list()
     {
-        var spanish = TranslateService.ToLanguage("https://edition.cnn.com/world", "es");
-        Assert.NotNull(spanish);
-        Assert.Contains("_x_tr_tl=es", spanish);
-        var chinese = TranslateService.ToLanguage("https://edition.cnn.com/world", "zh-CN");
-        Assert.NotNull(chinese);
-        Assert.Contains("_x_tr_tl=zh-CN", chinese);
+        var parsed = TranslateService.ParseResponse("[\"Olá mundo\",\"Bom dia\"]");
+        Assert.NotNull(parsed);
+        Assert.Equal(new[] { "Olá mundo", "Bom dia" }, parsed);
     }
 
     [Fact]
-    public void Proxy_is_not_built_twice_for_translated_hosts()
+    public void Rejects_html_error_pages()
     {
-        Assert.Null(TranslateService.ToLanguage("https://edition-cnn-com.translate.goog/world", "en"));
+        Assert.Null(TranslateService.ParseResponse("<html>unusual traffic</html>"));
+        Assert.Null(TranslateService.ParseResponse("[{\"bad\":true}]"));
+    }
+
+    [Fact]
+    public void Batch_plan_keeps_every_text_in_order()
+    {
+        var texts = new List<string>();
+        for (var i = 0; i < 95; i++) texts.Add(new string('a', 100));
+        var batches = TranslateService.PlanBatches(texts);
+        Assert.Equal(95, batches.Sum(b => b.Length));
+        Assert.Equal(0, batches[0].Start);
+        for (var i = 1; i < batches.Count; i++)
+        {
+            Assert.Equal(batches[i - 1].Start + batches[i - 1].Length, batches[i].Start);
+        }
+        Assert.All(batches, b => Assert.InRange(b.Length, 1, 40));
+    }
+
+    [Fact]
+    public void Batch_plan_splits_on_character_budget()
+    {
+        var texts = new List<string> { new('a', 4000), new('b', 4000) };
+        var batches = TranslateService.PlanBatches(texts);
+        Assert.Equal(2, batches.Count);
+        Assert.Equal((0, 1), batches[0]);
+        Assert.Equal((1, 1), batches[1]);
     }
 }

@@ -62,13 +62,15 @@ public partial class App : Application
             var url = e.Args.Length > 1 ? e.Args[1] : "https://example.com";
             var output = e.Args.Length > 2 ? e.Args[2] : Path.Combine(AppContext.BaseDirectory, "smoke");
             string? pack = null;
+            string? translate = null;
             for (var i = 3; i < e.Args.Length - 1; i++)
             {
                 if (e.Args[i] == "--pack") pack = e.Args[i + 1];
+                if (e.Args[i] == "--translate") translate = e.Args[i + 1];
             }
             try
             {
-                var ok = await SmokeRunner.RunAsync(url, output, pack);
+                var ok = await SmokeRunner.RunAsync(url, output, pack, translate);
                 Shutdown(ok ? 0 : 1);
             }
             catch (Exception ex)

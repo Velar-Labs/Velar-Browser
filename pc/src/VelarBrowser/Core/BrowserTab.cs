@@ -76,6 +76,10 @@ public sealed class BrowserTab : INotifyPropertyChanged
     // Language declared by the current document, used by the translate offer bar.
     public string? DetectedLang { get; set; }
     public bool TranslateDismissed { get; set; }
+    // Set while the in-place translation is applied, cleared by restore or navigation.
+    public string? TranslatedTo { get; set; }
+    // Unreadable from page scripts: it only exists inside the injected closure.
+    public string TranslateToken { get; } = Guid.NewGuid().ToString("N");
 
     public BitmapSource? Favicon
     {
