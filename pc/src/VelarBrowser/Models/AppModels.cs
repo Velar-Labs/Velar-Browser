@@ -22,7 +22,7 @@ public sealed class AppSettings
     public string StartupMode { get; set; } = "session";
     public List<string> StartupUrls { get; set; } = new();
     public bool SavePasswords { get; set; } = true;
-    public bool VerticalTabs { get; set; } = true;
+    public bool VerticalTabs { get; set; }
     public bool TabRailCollapsed { get; set; }
     public double TabRailWidth { get; set; } = 228;
     public bool CompactTabs { get; set; }
@@ -33,8 +33,15 @@ public sealed class AppSettings
     public bool RailScrollbars { get; set; }
     public bool ShowHomeButton { get; set; } = true;
     public bool AutofillSuggestions { get; set; } = true;
+    public int ZoomPercent { get; set; } = 100;
     public string AccentColor { get; set; } = "green";
     public string NewTabBackground { get; set; } = "photo";
+    public bool WindowBoundsSaved { get; set; }
+    public double WindowLeft { get; set; }
+    public double WindowTop { get; set; }
+    public double WindowWidth { get; set; }
+    public double WindowHeight { get; set; }
+    public bool WindowMaximized { get; set; }
     public long TotalBlocked { get; set; }
 
     [JsonIgnore]

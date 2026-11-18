@@ -36,6 +36,7 @@ public partial class MainWindow : Window
     private readonly CosmeticInjector _cosmetics;
     private readonly ExtensionService _extensions = new();
     private readonly ObservableCollection<InstalledExtension> _extensionBadges = new();
+    private readonly ObservableCollection<InstalledExtension> _extensionPanelItems = new();
     private readonly DispatcherTimer _memoryTimer;
     private readonly DispatcherTimer _hibernateTimer;
     private readonly SettingsSection? _startupSection;
@@ -44,6 +45,7 @@ public partial class MainWindow : Window
     private CoreWebView2Environment? _publicEnv;
     private PrivateEnvironment? _privateEnv;
     private bool _closing;
+    private bool _autoImportDone;
     private int _blockedUpdatePending;
 
     private enum PanelKind
@@ -84,6 +86,7 @@ public partial class MainWindow : Window
         TabStrip.ItemsSource = _tabs.Tabs;
         TabRailList.ItemsSource = _tabs.Tabs;
         ExtensionBar.ItemsSource = _extensionBadges;
+        ExtensionsPanelList.ItemsSource = _extensionPanelItems;
         _extensions.Changed += (_, _) =>
             Dispatcher.BeginInvoke(new Action(() => _ = RefreshExtensionBadgesAsync()));
         _tabs.ActiveChanged += (_, tab) => OnActiveChanged(tab);
@@ -93,6 +96,7 @@ public partial class MainWindow : Window
         LoadLogo();
         ApplyTabLayout();
         ApplyBookmarksBar();
+        RestoreWindowBounds();
 
         HistoryList.ItemsSource = _profile.History;
         BookmarksList.ItemsSource = _profile.Bookmarks;
@@ -174,7 +178,11 @@ public partial class MainWindow : Window
     private async Task EnsureWebViewAsync(BrowserTab tab)
     {
         if (tab.WebView != null) return;
-        var view = new WebView2 { Visibility = Visibility.Collapsed };
+        var view = new WebView2
+        {
+            Visibility = Visibility.Collapsed,
+            ZoomFactor = Math.Clamp(_profile.Settings.ZoomPercent / 100.0, 0.25, 5.0)
+        };
         tab.WebView = view;
         WebHost.Children.Add(view);
         try
@@ -196,6 +204,7 @@ public partial class MainWindow : Window
             var target = string.IsNullOrWhiteSpace(tab.Url) ? NewTabUrl : tab.Url;
             view.Source = new Uri(target);
             UpdateWebVisibility();
+            if (!tab.IsPrivate) _ = AutoImportProfileAsync();
         }
         catch (Exception ex)
         {
@@ -230,10 +239,14 @@ public partial class MainWindow : Window
         {
             return;
         }
-        var enabled = list.Where(e => e.IsEnabled).Take(6).ToList();
+        var enabled = list.Where(e => e.IsEnabled && e.Pinned).Take(6).ToList();
         _extensionBadges.Clear();
         foreach (var extension in enabled) _extensionBadges.Add(extension);
         ExtensionBar.Visibility = enabled.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _extensionPanelItems.Clear();
+        foreach (var extension in list.OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase))
+            _extensionPanelItems.Add(extension);
+        ExtensionsListButton.Visibility = list.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void ExtensionBadge_Click(object sender, RoutedEventArgs e)
@@ -345,6 +358,36 @@ public partial class MainWindow : Window
     private void ExtensionPopupClose_Click(object sender, RoutedEventArgs e) =>
         ExtensionPopup.IsOpen = false;
 
+    private void ExtensionsList_Click(object sender, RoutedEventArgs e)
+    {
+        ExtensionsPanel.PlacementTarget = ExtensionsListButton;
+        ExtensionsPanel.IsOpen = true;
+        _ = RefreshExtensionBadgesAsync();
+    }
+
+    private void ExtensionsPanelClose_Click(object sender, RoutedEventArgs e) =>
+        ExtensionsPanel.IsOpen = false;
+
+    private void ExtensionsPanelManage_Click(object sender, RoutedEventArgs e)
+    {
+        ExtensionsPanel.IsOpen = false;
+        DeferSettings(SettingsSection.Extensions);
+    }
+
+    private async void ExtensionPin_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: InstalledExtension extension }) return;
+        await _extensions.SetPinnedAsync(extension.Id, !extension.Pinned);
+        await RefreshExtensionBadgesAsync();
+    }
+
+    private void ExtensionMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: InstalledExtension extension }) return;
+        ExtensionsPanel.IsOpen = false;
+        ShowExtensionInfo(extension, ExtensionsListButton);
+    }
+
     private async Task LoadFaviconAsync(BrowserTab tab, CoreWebView2 core)
     {
         if (!Dispatcher.CheckAccess())
@@ -394,7 +437,7 @@ public partial class MainWindow : Window
             "(function(){document.addEventListener('keydown',function(e){" +
             "if(e.defaultPrevented||e.isComposing||e.repeat)return;" +
             "var ctrl=e.ctrlKey&&!e.altKey&&!e.metaKey,k=e.key;" +
-            "var hit=ctrl&&(k==='l'||k==='t'||k==='w'||k==='r'||k==='d'||k===','||k==='Tab'||k==='e');" +
+            "var hit=ctrl&&(k==='l'||k==='t'||k==='w'||k==='r'||k==='d'||k===','||k==='Tab'||k==='e'||k==='+'||k==='='||k==='-'||k==='0');" +
             "if(!(hit||(k==='F11'&&!ctrl&&!e.altKey)))return;" +
             "e.preventDefault();e.stopPropagation();" +
             "window.chrome.webview.postMessage({type:'velar-shortcut',key:k,ctrl:ctrl,shift:e.shiftKey});" +
@@ -661,6 +704,9 @@ public partial class MainWindow : Window
             "Tab" => Key.Tab,
             "e" => Key.E,
             "F11" => Key.F11,
+            "+" or "=" => Key.OemPlus,
+            "-" => Key.OemMinus,
+            "0" => Key.D0,
             _ => Key.None
         };
         if (key == Key.None) return null;
@@ -1065,6 +1111,15 @@ public partial class MainWindow : Window
             case Key.OemComma:
                 OpenSettings(SettingsSection.Appearance);
                 return true;
+            case Key.OemPlus:
+                ZoomStep(1);
+                return true;
+            case Key.OemMinus:
+                ZoomStep(-1);
+                return true;
+            case Key.D0:
+                SetZoom(100);
+                return true;
             default:
                 return false;
         }
@@ -1152,11 +1207,14 @@ public partial class MainWindow : Window
             image.EndInit();
             image.Freeze();
             TitleLogo.Source = image;
+            RailLogo.Source = image;
         }
         catch
         {
             TitleLogo.Visibility = Visibility.Collapsed;
             LogoFallback.Visibility = Visibility.Visible;
+            RailLogo.Visibility = Visibility.Collapsed;
+            RailLogoFallback.Visibility = Visibility.Visible;
         }
     }
 
@@ -1226,19 +1284,20 @@ public partial class MainWindow : Window
             : ScrollBarVisibility.Hidden;
         TabStrip.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
         NewTabButton.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
+        LogoPanel.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
         TabRail.Visibility = railVisible ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetColumn(TabRail, railRight ? 4 : 0);
         Grid.SetColumn(RailSplitter, railRight ? 3 : 1);
         TabRail.BorderThickness = railRight ? new Thickness(1, 0, 0, 0) : new Thickness(0, 0, 1, 0);
         RailSplitter.Visibility = railVisible && !compact ? Visibility.Visible : Visibility.Collapsed;
-        RailColumn.MinWidth = railVisible && !railRight ? MinRailWidth : 0;
-        RailColumn.MaxWidth = railVisible && !railRight ? MaxRailWidth : double.PositiveInfinity;
-        RailRightColumn.MinWidth = railVisible && railRight ? MinRailWidth : 0;
-        RailRightColumn.MaxWidth = railVisible && railRight ? MaxRailWidth : double.PositiveInfinity;
-        RailColumn.Width = new GridLength(railVisible && !railRight ? railWidth : 0);
-        RailRightColumn.Width = new GridLength(railVisible && railRight ? railWidth : 0);
-        RailSplitterColumn.Width = new GridLength(railVisible && !railRight && !compact ? 5 : 0);
-        RailRightSplitterColumn.Width = new GridLength(railVisible && railRight && !compact ? 5 : 0);
+        SideRailLeftColumn.MinWidth = railVisible && !railRight ? MinRailWidth : 0;
+        SideRailLeftColumn.MaxWidth = railVisible && !railRight ? MaxRailWidth : double.PositiveInfinity;
+        SideRailRightColumn.MinWidth = railVisible && railRight ? MinRailWidth : 0;
+        SideRailRightColumn.MaxWidth = railVisible && railRight ? MaxRailWidth : double.PositiveInfinity;
+        SideRailLeftColumn.Width = new GridLength(railVisible && !railRight ? railWidth : 0);
+        SideRailRightColumn.Width = new GridLength(railVisible && railRight ? railWidth : 0);
+        SideRailLeftSplitterColumn.Width = new GridLength(railVisible && !railRight && !compact ? 5 : 0);
+        SideRailRightSplitterColumn.Width = new GridLength(railVisible && railRight && !compact ? 5 : 0);
         TabRailToggle.Visibility = vertical ? Visibility.Visible : Visibility.Collapsed;
         TabRailToggle.Content = collapsed ? "\uE76C" : "\uE76B";
         TabRailToggle.ToolTip = collapsed ? "Mostrar barra de abas" : "Soltar barra de abas";
@@ -1259,9 +1318,9 @@ public partial class MainWindow : Window
         var on = _pageFullscreen || _windowFullscreen;
         if (on == _immersive) return;
         _immersive = on;
-        TitleChromeRow.Height = on ? new GridLength(0) : new GridLength(40);
-        ToolbarChromeRow.Height = on ? new GridLength(0) : new GridLength(46);
-        StatusChromeRow.Height = on ? new GridLength(0) : new GridLength(24);
+        TitleChromeRow.Height = on ? new GridLength(0) : new GridLength(36);
+        ToolbarChromeRow.Height = on ? new GridLength(0) : new GridLength(40);
+        StatusChromeRow.Height = on ? new GridLength(0) : new GridLength(22);
         StatusBar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
         ExitFullscreenButton.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         if (on && PanelHost.Visibility == Visibility.Visible)
@@ -1409,8 +1468,8 @@ public partial class MainWindow : Window
     {
         if (TabRail.Visibility != Visibility.Visible) return;
         var width = Math.Clamp(TabRail.ActualWidth, MinRailWidth, MaxRailWidth);
-        if (_profile.Settings.VerticalTabsRight) RailRightColumn.Width = new GridLength(width);
-        else RailColumn.Width = new GridLength(width);
+        if (_profile.Settings.VerticalTabsRight) SideRailRightColumn.Width = new GridLength(width);
+        else SideRailLeftColumn.Width = new GridLength(width);
         _profile.Settings.TabRailWidth = width;
         _profile.Save();
         UpdateRailCompactState();
@@ -1592,6 +1651,7 @@ public partial class MainWindow : Window
         if (sender is Button { ContextMenu: { } menu } button)
         {
             MenuVerticalTabs.IsChecked = _profile.Settings.VerticalTabs;
+            MenuZoomItem.Header = $"Zoom \u2014 {_profile.Settings.ZoomPercent}%";
             menu.PlacementTarget = button;
             menu.Placement = PlacementMode.Custom;
             menu.CustomPopupPlacementCallback = (popupSize, targetSize, _) =>
@@ -1603,6 +1663,78 @@ public partial class MainWindow : Window
                 };
             menu.IsOpen = true;
         }
+    }
+
+    private static readonly int[] ZoomLevels =
+        { 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500 };
+
+    private void ZoomStep(int direction)
+    {
+        var current = _profile.Settings.ZoomPercent;
+        var target = direction > 0
+            ? ZoomLevels.FirstOrDefault(z => z > current)
+            : ZoomLevels.LastOrDefault(z => z < current);
+        if (target == 0) target = direction > 0 ? ZoomLevels[^1] : ZoomLevels[0];
+        SetZoom(target);
+    }
+
+    private void SetZoom(int percent)
+    {
+        percent = Math.Clamp(percent, 25, 500);
+        _profile.Settings.ZoomPercent = percent;
+        _profile.Save();
+        ApplyZoom();
+        StatusText.Text = $"Zoom: {percent}%";
+    }
+
+    private void ApplyZoom()
+    {
+        var factor = Math.Clamp(_profile.Settings.ZoomPercent / 100.0, 0.25, 5.0);
+        foreach (var tab in _tabs.Tabs)
+        {
+            if (tab.WebView is not { } view) continue;
+            try { view.ZoomFactor = factor; }
+            catch (InvalidOperationException) { }
+        }
+    }
+
+    private void MenuZoomIn_Click(object sender, RoutedEventArgs e) => ZoomStep(1);
+
+    private void MenuZoomOut_Click(object sender, RoutedEventArgs e) => ZoomStep(-1);
+
+    private void MenuZoomReset_Click(object sender, RoutedEventArgs e) => SetZoom(100);
+
+    private void MenuNewWindow_Click(object sender, RoutedEventArgs e)
+    {
+        var process = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(process)) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(process) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            StatusText.Text = "Não foi possível abrir outra janela.";
+        }
+    }
+
+    private async void MenuImportProfile_Click(object sender, RoutedEventArgs e)
+    {
+        var core = _tabs.Active?.WebView?.CoreWebView2;
+        var result = await BrowserProfileImporter.RunAsync(_profile, core, force: true);
+        StatusText.Text = result;
+    }
+
+    private async Task AutoImportProfileAsync()
+    {
+        if (_autoImportDone) return;
+        _autoImportDone = true;
+        if (!BrowserProfileImporter.NeedsAutoImport()) return;
+        var core = _tabs.Active?.WebView?.CoreWebView2;
+        var result = await BrowserProfileImporter.RunAsync(_profile, core, force: false);
+        if (string.IsNullOrEmpty(result)) return;
+        BookmarksBarList.Items.Refresh();
+        UpdateBookmarkButton();
     }
 
     private void TabMode_Click(object sender, RoutedEventArgs e)
@@ -1799,6 +1931,7 @@ public partial class MainWindow : Window
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
         _closing = true;
+        SaveWindowBounds();
         _memoryTimer.Stop();
         _hibernateTimer.Stop();
         _theme.Dispose();
@@ -1824,5 +1957,37 @@ public partial class MainWindow : Window
         }
         try { _profile.Save(); } catch { }
         _privateEnv?.Dispose();
+    }
+
+    private void RestoreWindowBounds()
+    {
+        var s = _profile.Settings;
+        if (!s.WindowBoundsSaved || s.WindowWidth < 640 || s.WindowHeight < 420) return;
+        var virtualScreen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        var bounds = new Rect(s.WindowLeft, s.WindowTop, s.WindowWidth, s.WindowHeight);
+        bounds.Intersect(virtualScreen);
+        if (bounds.Width < 160 || bounds.Height < 120) return;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = s.WindowLeft;
+        Top = s.WindowTop;
+        Width = s.WindowWidth;
+        Height = s.WindowHeight;
+        if (s.WindowMaximized) WindowState = WindowState.Maximized;
+    }
+
+    private void SaveWindowBounds()
+    {
+        var bounds = WindowState == WindowState.Normal
+            ? new Rect(Left, Top, Width, Height)
+            : RestoreBounds;
+        if (bounds.Width < 640 || bounds.Height < 420) return;
+        var s = _profile.Settings;
+        s.WindowBoundsSaved = true;
+        s.WindowLeft = bounds.Left;
+        s.WindowTop = bounds.Top;
+        s.WindowWidth = bounds.Width;
+        s.WindowHeight = bounds.Height;
+        s.WindowMaximized = WindowState == WindowState.Maximized;
     }
 }

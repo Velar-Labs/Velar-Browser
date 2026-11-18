@@ -19,9 +19,12 @@ public sealed record InstalledExtension(
     string? IconPath,
     bool IsEnabled,
     string? PopupUrl = null,
-    string? OptionsUrl = null)
+    string? OptionsUrl = null,
+    bool Pinned = true)
 {
     public string Initial => string.IsNullOrEmpty(Name) ? "?" : Name[..1].ToUpperInvariant();
+
+    public string PinGlyph => Pinned ? "\uE840" : "\uE842";
 
     public string VersionText => string.IsNullOrWhiteSpace(Version) ? "" : "Versão " + Version;
 
@@ -54,6 +57,7 @@ public sealed partial class ExtensionService
         public string Name { get; set; } = "";
         public string Folder { get; set; } = "";
         public bool Enabled { get; set; } = true;
+        public bool Pinned { get; set; } = true;
         public DateTime InstalledAt { get; set; } = DateTime.Now;
     }
 
@@ -327,6 +331,9 @@ public sealed partial class ExtensionService
     {
         var registry = LoadRegistry();
         var full = Path.GetFullPath(folder);
+        var previous = registry.FirstOrDefault(r =>
+            string.Equals(r.Id, extension.Id, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Path.GetFullPath(r.Folder), full, StringComparison.OrdinalIgnoreCase));
         registry.RemoveAll(r => string.Equals(r.Id, extension.Id, StringComparison.OrdinalIgnoreCase)
                                 || string.Equals(Path.GetFullPath(r.Folder), full,
                                     StringComparison.OrdinalIgnoreCase));
@@ -335,7 +342,8 @@ public sealed partial class ExtensionService
             Id = extension.Id,
             Name = extension.Name,
             Folder = full,
-            Enabled = extension.IsEnabled
+            Enabled = extension.IsEnabled,
+            Pinned = previous?.Pinned ?? true
         });
         SaveRegistry(registry);
     }
@@ -346,6 +354,7 @@ public sealed partial class ExtensionService
         await EnsureRestoredAsync();
         var profile = _profile ?? throw new InvalidOperationException("O navegador ainda não iniciou.");
         var list = await profile.GetBrowserExtensionsAsync();
+        var registry = LoadRegistry();
         return list
             .Where(e => !InternalIds.Contains(e.Id))
             .Select(e =>
@@ -353,6 +362,8 @@ public sealed partial class ExtensionService
                 var manifest = ReadManifest(e.Id);
                 var pages = ReadPageUrls(e.Id);
                 var name = string.IsNullOrWhiteSpace(e.Name) ? e.Id : e.Name;
+                var record = registry.FirstOrDefault(r =>
+                    string.Equals(r.Id, e.Id, StringComparison.OrdinalIgnoreCase));
                 return new InstalledExtension(
                     e.Id,
                     name,
@@ -361,7 +372,8 @@ public sealed partial class ExtensionService
                     manifest.IconPath,
                     e.IsEnabled,
                     pages.PopupUrl,
-                    pages.OptionsUrl);
+                    pages.OptionsUrl,
+                    record?.Pinned ?? true);
             })
             .OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
@@ -684,6 +696,18 @@ public sealed partial class ExtensionService
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    public async Task SetPinnedAsync(string id, bool pinned)
+    {
+        await EnsureRestoredAsync();
+        var registry = LoadRegistry();
+        var record = registry.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (record is null) return;
+        if (record.Pinned == pinned) return;
+        record.Pinned = pinned;
+        SaveRegistry(registry);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     public async Task ClearCookiesAndCacheAsync()
     {
         var profile = _profile ?? throw new InvalidOperationException("O navegador ainda não iniciou.");
@@ -702,7 +726,7 @@ public sealed partial class ExtensionService
         {
             AreBrowserExtensionsEnabled = true,
             // Cap renderer processes to keep RAM low; site isolation stays on.
-            AdditionalBrowserArguments = "--renderer-process-limit=8"
+            AdditionalBrowserArguments = "--renderer-process-limit=4"
         };
 
     public static string? ParseExtensionId(string? input)
