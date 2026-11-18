@@ -86,6 +86,8 @@ public partial class MainWindow : Window
     private BrowserTab? _tearTab;
     private Point _tearOrigin;
     private bool _tearArmed;
+    private BrowserTab? _splitTab;
+    private BrowserTab? _splitPrimary;
     private bool _windowCounted;
     private string _historyFilter = "";
     private string _bookmarkFilter = "";
@@ -280,14 +282,14 @@ public partial class MainWindow : Window
             DefaultBackgroundColor = WindowSurfaceColor()
         };
         tab.WebView = view;
-        WebHost.Children.Add(view);
+        WebHostFor(tab).Children.Add(view);
         try
         {
             var environment = await GetEnvironmentAsync(tab.IsPrivate);
             await view.EnsureCoreWebView2Async(environment);
             if (!_tabs.Tabs.Contains(tab) || !ReferenceEquals(tab.WebView, view))
             {
-                WebHost.Children.Remove(view);
+                RemoveViewHost(view);
                 view.Dispose();
                 return;
             }
@@ -304,10 +306,27 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             tab.WebView = null;
-            WebHost.Children.Remove(view);
+            RemoveViewHost(view);
             try { view.Dispose(); } catch { }
+            if (ReferenceEquals(_splitTab, tab)) CloseSplit(returnView: false);
             StatusText.Text = "Falha ao iniciar o WebView2: " + ex.Message;
         }
+    }
+
+    private Panel WebHostFor(BrowserTab tab) =>
+        ReferenceEquals(tab, _splitTab) ? SplitPaneHost : WebHost;
+
+    private void RemoveViewHost(WebView2 view)
+    {
+        WebHost.Children.Remove(view);
+        SplitPaneHost.Children.Remove(view);
+    }
+
+    private void AdoptView(WebView2 view, Panel host)
+    {
+        if (ReferenceEquals(view.Parent, host)) return;
+        if (view.Parent is Panel current) current.Children.Remove(view);
+        host.Children.Add(view);
     }
 
     private async Task<CoreWebView2Environment> GetEnvironmentAsync(bool isPrivate)
@@ -1045,6 +1064,14 @@ public partial class MainWindow : Window
                 WebHost.Children.RemoveAt(i);
             }
         }
+        if (_splitTab is { } split && (!_tabs.Tabs.Contains(split) || split.WebView == null))
+        {
+            CloseSplit(returnView: false);
+        }
+        if (_splitPrimary is { } primary && !_tabs.Tabs.Contains(primary))
+        {
+            CloseSplit();
+        }
         UpdateWebVisibility();
     }
 
@@ -1052,7 +1079,7 @@ public partial class MainWindow : Window
     {
         HidePasswordSaveBar();
         TranslateBar.Visibility = Visibility.Collapsed;
-        UpdateWebVisibility();
+        UpdateSplitPaneVisibility();
         UpdateImmersiveFromActiveTab();
         UpdateAddress();
         UpdateShieldUi();
@@ -1083,13 +1110,13 @@ public partial class MainWindow : Window
         foreach (var tab in _tabs.Tabs)
         {
             if (tab.WebView == null) continue;
-            var isActive = ReferenceEquals(tab, _tabs.Active);
-            tab.WebView.Visibility = isActive ? Visibility.Visible : Visibility.Collapsed;
+            var visible = ReferenceEquals(tab, _tabs.Active) || ReferenceEquals(tab, _splitTab);
+            tab.WebView.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             try
             {
                 if (tab.WebView.CoreWebView2 is { IsSuspended: false } core)
                 {
-                    core.MemoryUsageTargetLevel = isActive
+                    core.MemoryUsageTargetLevel = visible
                         ? CoreWebView2MemoryUsageTargetLevel.Normal
                         : CoreWebView2MemoryUsageTargetLevel.Low;
                 }
@@ -1113,15 +1140,26 @@ public partial class MainWindow : Window
             }
             RefreshImmersive();
         }
+        BrowserTab? promote = null;
+        if (ReferenceEquals(tab, _splitTab))
+        {
+            CloseSplit(returnView: false);
+        }
+        else if (_splitTab != null && ReferenceEquals(tab, _splitPrimary))
+        {
+            promote = _splitTab;
+            CloseSplit();
+        }
         var view = tab.WebView;
         tab.WebView = null;
         if (view != null)
         {
-            WebHost.Children.Remove(view);
+            RemoveViewHost(view);
             try { view.Dispose(); } catch { }
         }
         _cosmetics.Forget(tab);
         _tabs.Close(tab);
+        if (promote != null && _tabs.Tabs.Contains(promote)) _tabs.Select(promote);
         if (_tabs.Tabs.Count == 0 && !_closing)
         {
             _ = NewTabAsync(NewTabUrl, false);
@@ -1136,7 +1174,7 @@ public partial class MainWindow : Window
         var suspendCutoff = DateTime.UtcNow.AddMinutes(-2);
         foreach (var tab in _tabs.Tabs)
         {
-            if (ReferenceEquals(tab, _tabs.Active) || tab.IsLoading) continue;
+            if (ReferenceEquals(tab, _tabs.Active) || ReferenceEquals(tab, _splitTab) || tab.IsLoading) continue;
             var core = tab.WebView?.CoreWebView2;
             if (core == null || core.IsSuspended || tab.LastAccess > suspendCutoff) continue;
             if (core.IsDocumentPlayingAudio) continue;
@@ -1151,12 +1189,13 @@ public partial class MainWindow : Window
         foreach (var tab in TabHibernator.FindIdle(_tabs.Tabs, _tabs.Active,
                      _profile.Settings.HibernateMinutes, DateTime.UtcNow))
         {
+            if (ReferenceEquals(tab, _splitTab)) continue;
             if (tab.WebView?.CoreWebView2 is { IsDocumentPlayingAudio: true }) continue;
             var view = tab.WebView;
             tab.WebView = null;
             if (view != null)
             {
-                WebHost.Children.Remove(view);
+                RemoveViewHost(view);
                 try { view.Dispose(); } catch { }
             }
             tab.IsHibernated = true;
@@ -1889,6 +1928,163 @@ public partial class MainWindow : Window
         window.Show();
         CloseTab(tab);
         StatusText.Text = "Página aberta em uma nova janela.";
+    }
+
+    private void TabMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu menu) return;
+        var tab = (menu.PlacementTarget as FrameworkElement)?.DataContext as BrowserTab
+                  ?? menu.DataContext as BrowserTab;
+        foreach (var item in menu.Items.OfType<MenuItem>())
+        {
+            switch (item.Tag as string)
+            {
+                case "split":
+                    item.IsEnabled = tab != null
+                                     && !ReferenceEquals(tab, _tabs.Active)
+                                     && !ReferenceEquals(tab, _splitTab);
+                    break;
+                case "unsplit":
+                    item.IsEnabled = tab != null
+                                     && (ReferenceEquals(tab, _splitTab) || ReferenceEquals(tab, _splitPrimary));
+                    break;
+                case "detach":
+                    item.IsEnabled = tab != null && !ReferenceEquals(tab, _splitTab);
+                    break;
+            }
+        }
+    }
+
+    private void TabMenuClose_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is BrowserTab tab) CloseTab(tab);
+    }
+
+    private void TabMenuDetach_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is BrowserTab tab) DetachTab(tab);
+    }
+
+    private void TabSplit_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is BrowserTab tab) _ = SplitTabIntoPaneAsync(tab);
+    }
+
+    private void TabUnsplit_Click(object sender, RoutedEventArgs e)
+    {
+        if (_splitTab == null) return;
+        CloseSplit();
+        StatusText.Text = "Divisão desfeita.";
+    }
+
+    private async Task SplitTabIntoPaneAsync(BrowserTab tab)
+    {
+        if (_splitTab != null) CloseSplit();
+        var primary = _tabs.Active;
+        if (primary == null || ReferenceEquals(primary, tab)) return;
+
+        _splitPrimary = primary;
+        _splitTab = tab;
+        tab.PropertyChanged += SplitTab_PropertyChanged;
+
+        var total = WebPanes.ActualWidth > 0 ? WebPanes.ActualWidth : ActualWidth;
+        SplitDividerColumn.Width = new GridLength(5);
+        SplitPaneColumn.Width = new GridLength(Math.Clamp(total * 0.45, 280, Math.Max(280, total - 320)));
+        UpdateSplitPaneVisibility();
+
+        if (tab.WebView == null) await EnsureWebViewAsync(tab);
+        if (!ReferenceEquals(_splitTab, tab)) return;
+        if (tab.WebView is { } view)
+        {
+            AdoptView(view, SplitPaneHost);
+            UpdateWebVisibility();
+            view.Focus();
+        }
+        StatusText.Text = "Tela dividida: duas páginas lado a lado. Botão direito na aba para desfazer a divisão.";
+    }
+
+    private void SplitTab_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(BrowserTab.Title) or nameof(BrowserTab.DisplayTitle))
+        {
+            SplitTitle.Text = _splitTab?.DisplayTitle ?? "";
+        }
+    }
+
+    private void UpdateSplitPaneVisibility()
+    {
+        if (_splitTab == null)
+        {
+            SplitDividerColumn.Width = new GridLength(0);
+            SplitPaneColumn.Width = new GridLength(0);
+            SplitDivider.Visibility = Visibility.Collapsed;
+            SplitPane.Visibility = Visibility.Collapsed;
+            UpdateWebVisibility();
+            return;
+        }
+        // The pair keeps its state while another tab is viewed; the pane simply steps aside.
+        var pairActive = ReferenceEquals(_tabs.Active, _splitTab) || ReferenceEquals(_tabs.Active, _splitPrimary);
+        if (pairActive)
+        {
+            if (SplitPaneColumn.Width.Value <= 0)
+            {
+                var total = WebPanes.ActualWidth > 0 ? WebPanes.ActualWidth : ActualWidth;
+                SplitPaneColumn.Width = new GridLength(Math.Clamp(total * 0.45, 280, Math.Max(280, total - 320)));
+            }
+            SplitDividerColumn.Width = new GridLength(5);
+            SplitDivider.Visibility = Visibility.Visible;
+            SplitPane.Visibility = Visibility.Visible;
+            SplitTitle.Text = _splitTab.DisplayTitle;
+        }
+        else
+        {
+            SplitDividerColumn.Width = new GridLength(0);
+            SplitPaneColumn.Width = new GridLength(0);
+            SplitDivider.Visibility = Visibility.Collapsed;
+            SplitPane.Visibility = Visibility.Collapsed;
+        }
+        UpdateWebVisibility();
+    }
+
+    private void CloseSplit(bool returnView = true)
+    {
+        var split = _splitTab;
+        if (split == null) return;
+        split.PropertyChanged -= SplitTab_PropertyChanged;
+        if (returnView && split.WebView is { } view) AdoptView(view, WebHost);
+        _splitTab = null;
+        _splitPrimary = null;
+        SplitDividerColumn.Width = new GridLength(0);
+        SplitPaneColumn.Width = new GridLength(0);
+        SplitDivider.Visibility = Visibility.Collapsed;
+        SplitPane.Visibility = Visibility.Collapsed;
+        UpdateWebVisibility();
+    }
+
+    private void SplitClose_Click(object sender, RoutedEventArgs e)
+    {
+        if (_splitTab == null) return;
+        CloseSplit();
+        StatusText.Text = "Divisão desfeita.";
+    }
+
+    private void SplitDetach_Click(object sender, RoutedEventArgs e)
+    {
+        if (_splitTab is not { } tab) return;
+        DetachTab(tab);
+    }
+
+    private void SplitSwap_Click(object sender, RoutedEventArgs e)
+    {
+        if (_splitTab is not { } left || _splitPrimary is not { } right) return;
+        if (left.WebView is { } leftView) AdoptView(leftView, WebHost);
+        if (right.WebView is { } rightView) AdoptView(rightView, SplitPaneHost);
+        left.PropertyChanged -= SplitTab_PropertyChanged;
+        right.PropertyChanged += SplitTab_PropertyChanged;
+        _splitTab = right;
+        _splitPrimary = left;
+        SplitTitle.Text = _splitTab.DisplayTitle;
+        _tabs.Select(left);
     }
 
     private void TabStrip_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
@@ -2935,7 +3131,7 @@ public partial class MainWindow : Window
             var view = tab.WebView;
             tab.WebView = null;
             if (view == null) continue;
-            WebHost.Children.Remove(view);
+            RemoveViewHost(view);
             try { view.Dispose(); } catch { }
         }
         try { _profile.Save(); } catch { }

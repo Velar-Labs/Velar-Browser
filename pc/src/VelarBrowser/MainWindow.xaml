@@ -29,6 +29,15 @@
                     ToolTip="Arraste para fora da janela para abrir esta página em outra janela"
                     MouseLeftButtonDown="TabRoot_MouseLeftButtonDown"
                     PreviewMouseDown="TabRoot_PreviewMouseDown">
+                <Border.ContextMenu>
+                    <ContextMenu Opened="TabMenu_Opened">
+                        <MenuItem Header="Abrir em nova janela" Tag="detach" Click="TabMenuDetach_Click" />
+                        <MenuItem Header="Adicionar guia à divisão de tela" Tag="split" Click="TabSplit_Click" />
+                        <MenuItem Header="Desfazer divisão de tela" Tag="unsplit" Click="TabUnsplit_Click" />
+                        <Separator />
+                        <MenuItem Header="Fechar aba" Tag="close" Click="TabMenuClose_Click" />
+                    </ContextMenu>
+                </Border.ContextMenu>
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Background" Value="{DynamicResource TabInactiveBg}" />
@@ -84,6 +93,15 @@
             <Border x:Name="TabRoot" CornerRadius="8"
                     MouseLeftButtonDown="TabRoot_MouseLeftButtonDown"
                     PreviewMouseDown="TabRoot_PreviewMouseDown" ToolTip="{Binding DisplayTitle}">
+                <Border.ContextMenu>
+                    <ContextMenu Opened="TabMenu_Opened">
+                        <MenuItem Header="Abrir em nova janela" Tag="detach" Click="TabMenuDetach_Click" />
+                        <MenuItem Header="Adicionar guia à divisão de tela" Tag="split" Click="TabSplit_Click" />
+                        <MenuItem Header="Desfazer divisão de tela" Tag="unsplit" Click="TabUnsplit_Click" />
+                        <Separator />
+                        <MenuItem Header="Fechar aba" Tag="close" Click="TabMenuClose_Click" />
+                    </ContextMenu>
+                </Border.ContextMenu>
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Background" Value="Transparent" />
@@ -707,8 +725,66 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Grid x:Name="WebHost" Grid.Row="1" Grid.Column="0" Background="{DynamicResource WindowBg}"
-                      ClipToBounds="True" />
+                <Grid x:Name="WebPanes" Grid.Row="1" Grid.Column="0" Background="{DynamicResource WindowBg}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="PrimaryPaneColumn" Width="*" />
+                        <ColumnDefinition x:Name="SplitDividerColumn" Width="0" />
+                        <ColumnDefinition x:Name="SplitPaneColumn" Width="0" />
+                    </Grid.ColumnDefinitions>
+
+                    <Grid x:Name="WebHost" Grid.Column="0" Background="{DynamicResource WindowBg}"
+                          ClipToBounds="True" />
+
+                    <GridSplitter x:Name="SplitDivider" Grid.Column="1" Width="5"
+                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                  Background="{DynamicResource Border}" ShowsPreview="True"
+                                  ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                                  Cursor="SizeWE" Visibility="Collapsed"
+                                  ToolTip="Arraste para ajustar o tamanho das duas páginas" />
+
+                    <Border x:Name="SplitPane" Grid.Column="2" Visibility="Collapsed"
+                            Background="{DynamicResource WindowBg}"
+                            BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0"
+                            ClipToBounds="True">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Border Height="26" Background="{DynamicResource ChromeBg}"
+                                    BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1">
+                                <Grid Margin="8,0,2,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="SplitTitle" FontSize="11.5" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="Página ao lado — clique com o botão direito na aba para desfazer a divisão" />
+                                    <Button Grid.Column="1" Content="&#xE8AB;" FontFamily="Segoe MDL2 Assets"
+                                            FontSize="10" Width="24" Height="22" Padding="0"
+                                            Style="{StaticResource IconButton}"
+                                            AutomationProperties.Name="Trocar as páginas de lado"
+                                            Click="SplitSwap_Click" ToolTip="Trocar as páginas de lado" />
+                                    <Button Grid.Column="2" Content="&#xE8A7;" FontFamily="Segoe MDL2 Assets"
+                                            FontSize="10" Width="24" Height="22" Padding="0"
+                                            Style="{StaticResource IconButton}"
+                                            AutomationProperties.Name="Mover esta página para outra janela"
+                                            Click="SplitDetach_Click" ToolTip="Mover esta página para outra janela" />
+                                    <Button Grid.Column="3" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets"
+                                            FontSize="10" Width="24" Height="22" Padding="0"
+                                            Style="{StaticResource IconButton}"
+                                            AutomationProperties.Name="Mostrar só uma página"
+                                            Click="SplitClose_Click" ToolTip="Mostrar só uma página" />
+                                </Grid>
+                            </Border>
+                            <Grid x:Name="SplitPaneHost" Grid.Row="1" Background="{DynamicResource WindowBg}"
+                                  ClipToBounds="True" />
+                        </Grid>
+                    </Border>
+                </Grid>
 
                 <Border x:Name="PanelHost" Grid.Row="1" Grid.Column="1" Width="390"
                         Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource Border}"
