@@ -16,6 +16,7 @@ public enum ClearDataKinds
 
 public enum ClearDataRange
 {
+    Last15Minutes,
     LastHour,
     LastDay,
     LastWeek,
@@ -65,6 +66,7 @@ public static class ClearDataRanges
 {
     public static (DateTime? Start, DateTime End) Resolve(ClearDataRange range, DateTime now) => range switch
     {
+        ClearDataRange.Last15Minutes => (now.AddMinutes(-15), now),
         ClearDataRange.LastHour => (now.AddHours(-1), now),
         ClearDataRange.LastDay => (now.AddDays(-1), now),
         ClearDataRange.LastWeek => (now.AddDays(-7), now),

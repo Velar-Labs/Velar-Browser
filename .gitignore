@@ -19,6 +19,9 @@ filters/out/
 pc/src/VelarBrowser/Filters/
 android/app/src/main/assets/filters/
 
+# Local scratch
+.tmp/
+
 # Build outputs
 dist/
 

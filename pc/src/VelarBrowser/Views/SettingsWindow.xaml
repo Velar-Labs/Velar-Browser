@@ -252,6 +252,12 @@
                         </ListBoxItem>
                         <ListBoxItem>
                             <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE77B;" Style="{StaticResource NavGlyph}" />
+                                <TextBlock Text="Perfis" />
+                            </StackPanel>
+                        </ListBoxItem>
+                        <ListBoxItem>
+                            <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE74D;" Style="{StaticResource NavGlyph}" />
                                 <TextBlock Text="Dados" />
                             </StackPanel>
@@ -666,6 +672,25 @@
                             </Border>
                         </StackPanel>
 
+                        <StackPanel x:Name="PageProfiles" Visibility="Collapsed">
+                            <TextBlock Text="Perfis" Style="{StaticResource PageTitle}" />
+                            <TextBlock Style="{StaticResource PageHint}"
+                                       Text="Adicione os usuários do Brave, Edge e Chrome já usados neste computador. Favoritos, histórico e logins vêm junto." />
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Adicionar perfil" Style="{StaticResource RowTitle}"
+                                               Margin="0,0,0,4" />
+                                    <TextBlock Text="Cada perfil encontrado pode ser importado uma vez. Você continua com um só Velar, com tudo reunido."
+                                               Style="{StaticResource RowHint}" Margin="0,0,0,12" />
+                                    <StackPanel x:Name="ProfilesList" />
+                                    <TextBlock x:Name="ProfilesEmptyText" Style="{StaticResource RowHint}"
+                                               Visibility="Collapsed"
+                                               Text="Nenhum perfil do Brave, Edge ou Chrome foi encontrado neste computador." />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock x:Name="ProfilesStatusText" Style="{StaticResource RowHint}" />
+                        </StackPanel>
+
                         <StackPanel x:Name="PageData" Visibility="Collapsed">
                             <TextBlock Text="Dados" Style="{StaticResource PageTitle}" />
                             <TextBlock Style="{StaticResource PageHint}"
@@ -702,9 +727,16 @@
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="Senhas e logins" Style="{StaticResource RowTitle}" Margin="0,0,0,6" />
-                                    <TextBlock Text="Usa o preenchimento automático do Windows para guardar logins e preencher usuário e senha nos sites."
+                                    <TextBlock Text="As senhas salvas ficam criptografadas neste computador. Para ver uma senha, o Velar pede o PIN do Windows."
                                                Style="{StaticResource RowHint}" Margin="0,0,0,10" />
-                                    <CheckBox x:Name="SavePasswordsBox" Content="Oferecer para salvar e preencher senhas" />
+                                    <CheckBox x:Name="SavePasswordsBox" Content="Oferecer para salvar e preencher senhas" Margin="0,0,0,10" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button x:Name="ViewPasswordsButton" Content="Senhas salvas"
+                                                Style="{StaticResource ActionButton}" Margin="0,0,10,0"
+                                                Click="ViewPasswords_Click" />
+                                        <TextBlock x:Name="PasswordsCountText" Style="{StaticResource RowHint}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource Card}">

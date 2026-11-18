@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json.Serialization;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using VelarBrowser.Services;
 
 namespace VelarBrowser.Models;
 
@@ -34,6 +35,9 @@ public sealed class AppSettings
     public bool ShowHomeButton { get; set; } = true;
     public bool AutofillSuggestions { get; set; } = true;
     public int ZoomPercent { get; set; } = 100;
+    public string TranslateTarget { get; set; } = "pt";
+    public List<string> NeverTranslateSites { get; set; } = new();
+    public List<string> NeverTranslateLangs { get; set; } = new();
     public string AccentColor { get; set; } = "green";
     public string NewTabBackground { get; set; } = "photo";
     public bool WindowBoundsSaved { get; set; }
@@ -42,6 +46,10 @@ public sealed class AppSettings
     public double WindowWidth { get; set; }
     public double WindowHeight { get; set; }
     public bool WindowMaximized { get; set; }
+    public bool ClearOnExit { get; set; }
+    public ClearDataKinds ClearOnExitKinds { get; set; } =
+        ClearDataKinds.History | ClearDataKinds.Cookies | ClearDataKinds.Cache;
+    public ClearDataRange ClearOnExitRange { get; set; } = ClearDataRange.AllTime;
     public long TotalBlocked { get; set; }
 
     [JsonIgnore]

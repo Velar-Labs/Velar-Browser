@@ -73,6 +73,10 @@ public sealed class BrowserTab : INotifyPropertyChanged
     // Transient aborts (redirects, connection resets) are retried before an error page appears.
     public int NavFailures { get; set; }
 
+    // Language declared by the current document, used by the translate offer bar.
+    public string? DetectedLang { get; set; }
+    public bool TranslateDismissed { get; set; }
+
     public BitmapSource? Favicon
     {
         get => _favicon;

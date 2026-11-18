@@ -34,8 +34,9 @@ public static class UrlResolver
         return new Uri(string.Format(searchTemplate, Uri.EscapeDataString(input)));
     }
 
+    // Local dev servers rarely have TLS; Brave's HTTPS-by-Default also exempts loopback.
     public static Uri UpgradeToHttps(Uri uri) =>
-        uri.Scheme == Uri.UriSchemeHttp
+        uri.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback
             ? new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri
             : uri;
 

@@ -34,6 +34,10 @@ public class UrlResolverTests
     {
         Assert.Equal("https://example.com/", UrlResolver.UpgradeToHttps(new Uri("http://example.com")).AbsoluteUri);
         Assert.Equal("https://example.com/", UrlResolver.UpgradeToHttps(new Uri("https://example.com")).AbsoluteUri);
+        Assert.Equal("http://127.0.0.1:8765/login",
+            UrlResolver.UpgradeToHttps(new Uri("http://127.0.0.1:8765/login")).AbsoluteUri);
+        Assert.Equal("http://localhost:8765/",
+            UrlResolver.UpgradeToHttps(new Uri("http://localhost:8765/")).AbsoluteUri);
     }
 
     [Theory]

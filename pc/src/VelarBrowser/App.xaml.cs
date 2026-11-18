@@ -113,6 +113,7 @@ public partial class App : Application
             "shield" => SettingsSection.Shield,
             "bookmarks" => SettingsSection.Bookmarks,
             "extensions" => SettingsSection.Extensions,
+            "profiles" => SettingsSection.Profiles,
             "data" => SettingsSection.Data,
             "about" => SettingsSection.About,
             _ => null

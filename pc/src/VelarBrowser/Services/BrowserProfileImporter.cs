@@ -17,19 +17,25 @@ public static class BrowserProfileImporter
 {
     private const long ChromeEpochOffsetSeconds = 11644473600;
 
-    private sealed record SourceProfile(string Browser, string UserData, string Profile)
+    public sealed record ProfileSource(string Browser, string Name, string UserData, string ProfilePath)
     {
         public string LocalStatePath => Path.Combine(UserData, "Local State");
         public string CookiesPath
         {
             get
             {
-                var network = Path.Combine(Profile, "Network", "Cookies");
-                return File.Exists(network) ? network : Path.Combine(Profile, "Cookies");
+                var network = Path.Combine(ProfilePath, "Network", "Cookies");
+                return File.Exists(network) ? network : Path.Combine(ProfilePath, "Cookies");
             }
         }
-        public string HistoryPath => Path.Combine(Profile, "History");
-        public string BookmarksPath => Path.Combine(Profile, "Bookmarks");
+        public string HistoryPath => Path.Combine(ProfilePath, "History");
+        public string BookmarksPath => Path.Combine(ProfilePath, "Bookmarks");
+        public bool HasCookies => File.Exists(CookiesPath);
+        public bool HasHistory => File.Exists(HistoryPath);
+        public bool HasBookmarks => File.Exists(BookmarksPath);
+        public string DisplayName => Name.Length > 0 && !string.Equals(Name, Browser, StringComparison.OrdinalIgnoreCase)
+            ? $"{Browser} — {Name}"
+            : Browser;
     }
 
     public static string MarkerPath => Path.Combine(AppPaths.Root, "import.json");
@@ -48,27 +54,78 @@ public static class BrowserProfileImporter
         }
     }
 
-    private static SourceProfile[] Candidates()
+    public static ProfileSource[] DetectSources()
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return new[]
+        var browsers = new (string Name, string UserData)[]
         {
-            new SourceProfile("Brave", Path.Combine(local, "BraveSoftware", "Brave-Browser", "User Data"),
-                Path.Combine(local, "BraveSoftware", "Brave-Browser", "User Data", "Default")),
-            new SourceProfile("Edge", Path.Combine(local, "Microsoft", "Edge", "User Data"),
-                Path.Combine(local, "Microsoft", "Edge", "User Data", "Default")),
-            new SourceProfile("Chrome", Path.Combine(local, "Google", "Chrome", "User Data"),
-                Path.Combine(local, "Google", "Chrome", "User Data", "Default"))
+            ("Brave", Path.Combine(local, "BraveSoftware", "Brave-Browser", "User Data")),
+            ("Edge", Path.Combine(local, "Microsoft", "Edge", "User Data")),
+            ("Chrome", Path.Combine(local, "Google", "Chrome", "User Data"))
         };
+        var sources = new List<ProfileSource>();
+        foreach (var (browser, userData) in browsers)
+        {
+            if (!Directory.Exists(userData)) continue;
+            IEnumerable<string> profiles;
+            try
+            {
+                profiles = Directory.EnumerateDirectories(userData)
+                    .Where(path =>
+                    {
+                        var folder = Path.GetFileName(path);
+                        return folder == "Default"
+                               || folder.StartsWith("Profile ", StringComparison.OrdinalIgnoreCase);
+                    })
+                    .OrderBy(path => string.Equals(Path.GetFileName(path), "Default",
+                        StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                    .ThenBy(path => path, StringComparer.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+            foreach (var profilePath in profiles)
+            {
+                var source = new ProfileSource(browser, ReadProfileName(profilePath), userData, profilePath);
+                if (source.HasBookmarks || source.HasHistory || source.HasCookies) sources.Add(source);
+            }
+        }
+        return sources.ToArray();
     }
 
-    private static SourceProfile? FindSource() =>
-        Candidates().FirstOrDefault(c => File.Exists(c.CookiesPath) || File.Exists(c.BookmarksPath));
+    private static string ReadProfileName(string profilePath)
+    {
+        try
+        {
+            var preferences = Path.Combine(profilePath, "Preferences");
+            if (File.Exists(preferences))
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(preferences));
+                if (doc.RootElement.TryGetProperty("profile", out var profile)
+                    && profile.TryGetProperty("name", out var name)
+                    && name.GetString() is { Length: > 0 } value)
+                {
+                    return value;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // The folder name is still a usable label.
+        }
+        var folder = Path.GetFileName(profilePath);
+        return folder == "Default" ? "Pessoal" : folder;
+    }
 
-    public static async Task<string> RunAsync(ProfileStore profile, CoreWebView2? core, bool force)
+    private static ProfileSource? FindSource() =>
+        DetectSources().FirstOrDefault(c => c.HasCookies || c.HasBookmarks);
+
+    public static async Task<string> RunAsync(ProfileStore profile, CoreWebView2? core, bool force,
+        ProfileSource? chosen = null)
     {
         if (!force && !NeedsAutoImport()) return "";
-        var source = FindSource();
+        var source = chosen ?? FindSource();
         if (source is null)
             return force ? "Nenhum perfil do Brave, Edge ou Chrome foi encontrado." : "";
 
@@ -87,41 +144,49 @@ public static class BrowserProfileImporter
             CrashLog.Write("Importação de perfil", ex);
         }
 
-        if (core is not null) addedCookies = await ImportCookiesAsync(core);
+        if (core is not null) addedCookies = await ImportCookiesAsync(core, chosen is null ? null : source);
 
         if (addedBookmarks > 0 || addedHistory > 0) profile.Save();
-        var cookiesPending = addedCookies == 0
-                             && Candidates().Any(c => File.Exists(c.CookiesPath));
-        try
+        var cookiesPending = addedCookies == 0 && source.HasCookies;
+        if (chosen is null)
         {
-            File.WriteAllText(MarkerPath, JsonSerializer.Serialize(new
-            {
-                Source = source.Browser,
-                At = DateTime.Now,
-                Bookmarks = addedBookmarks,
-                History = addedHistory,
-                Cookies = addedCookies,
-                RetryCookies = cookiesPending
-            }));
+            cookiesPending = addedCookies == 0 && DetectSources().Any(c => c.HasCookies);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        if (chosen is null)
         {
-            // The marker only avoids repeating the import; failing to write it is harmless.
+            try
+            {
+                File.WriteAllText(MarkerPath, JsonSerializer.Serialize(new
+                {
+                    Source = source.Browser,
+                    At = DateTime.Now,
+                    Bookmarks = addedBookmarks,
+                    History = addedHistory,
+                    Cookies = addedCookies,
+                    RetryCookies = cookiesPending
+                }));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The marker only avoids repeating the import; failing to write it is harmless.
+            }
         }
 
-        CrashLog.Note($"Perfil {source.Browser} importado: {addedBookmarks} favoritos, " +
+        CrashLog.Note($"Perfil {source.Browser} ({source.Name}) importado: {addedBookmarks} favoritos, " +
                       $"{addedHistory} visitas, {addedCookies} cookies.");
         if (!force) return "";
         if (addedBookmarks == 0 && addedHistory == 0 && addedCookies == 0)
             return cookiesPending
-                ? "Nada novo por aqui. Feche o Brave/Edge para importar os logins na próxima abertura."
-                : $"Nada novo para importar do {source.Browser}.";
-        var hint = cookiesPending ? " Feche o Brave/Edge para trazer os logins na próxima abertura." : "";
-        return $"Importado do {source.Browser}: {addedBookmarks} favoritos, " +
+                ? $"Nada novo no {source.Browser}. Feche-o para importar os logins."
+                : $"Nada novo para importar do {source.DisplayName}.";
+        var hint = cookiesPending
+            ? $" Feche o {source.Browser} para trazer os logins salvos."
+            : "";
+        return $"Importado do {source.DisplayName}: {addedBookmarks} favoritos, " +
                $"{addedHistory} visitas no histórico e {addedCookies} logins (cookies).{hint}";
     }
 
-    private static int ImportBookmarks(SourceProfile source, ProfileStore profile, HashSet<string> known)
+    private static int ImportBookmarks(ProfileSource source, ProfileStore profile, HashSet<string> known)
     {
         if (!File.Exists(source.BookmarksPath)) return 0;
         using var doc = JsonDocument.Parse(File.ReadAllText(source.BookmarksPath));
@@ -159,7 +224,7 @@ public static class BrowserProfileImporter
         return added;
     }
 
-    private static int ImportHistory(SourceProfile source, ProfileStore profile, HashSet<string> known)
+    private static int ImportHistory(ProfileSource source, ProfileStore profile, HashSet<string> known)
     {
         if (!File.Exists(source.HistoryPath)) return 0;
         using var copy = new SnapshotFile(source.HistoryPath);
@@ -192,14 +257,14 @@ public static class BrowserProfileImporter
         return incoming.Count;
     }
 
-    private static async Task<int> ImportCookiesAsync(CoreWebView2 core)
+    private static async Task<int> ImportCookiesAsync(CoreWebView2 core, ProfileSource? only)
     {
-        // A running Chromium browser locks its cookie database exclusively; try every
+        // A running Chromium browser locks its cookie database exclusively; try each
         // installed browser and keep whatever is readable.
         var imported = 0;
-        foreach (var candidate in Candidates())
+        foreach (var candidate in only is null ? DetectSources() : new[] { only })
         {
-            if (!File.Exists(candidate.CookiesPath) || !File.Exists(candidate.LocalStatePath)) continue;
+            if (!candidate.HasCookies || !File.Exists(candidate.LocalStatePath)) continue;
             try
             {
                 imported += ImportCookiesFrom(candidate, core);
@@ -214,7 +279,7 @@ public static class BrowserProfileImporter
         return imported;
     }
 
-    private static int ImportCookiesFrom(SourceProfile source, CoreWebView2 core)
+    private static int ImportCookiesFrom(ProfileSource source, CoreWebView2 core)
     {
         var key = ReadMasterKey(source.LocalStatePath);
         if (key is null) return 0;

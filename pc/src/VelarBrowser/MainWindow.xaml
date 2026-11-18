@@ -134,7 +134,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Grid VerticalAlignment="Center">
+                    <Grid VerticalAlignment="Center" Panel.ZIndex="0">
                         <Grid.Style>
                             <Style TargetType="Grid">
                                 <Setter Property="Width" Value="16" />
@@ -142,8 +142,10 @@
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding RailCompact, RelativeSource={RelativeSource AncestorType=Window}}"
                                                  Value="True">
-                                        <Setter Property="Width" Value="16" />
-                                        <Setter Property="Height" Value="16" />
+                                        <!-- Center the icon over the whole 32px tile; the close button
+                                             overlays the top-right corner instead of occupying a column. -->
+                                        <Setter Property="Grid.ColumnSpan" Value="3" />
+                                        <Setter Property="HorizontalAlignment" Value="Center" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -180,7 +182,7 @@
                                 </TextBlock.Style>
                             </TextBlock>
                         </Border>
-                        <Image Source="{Binding Favicon}" Stretch="Uniform"
+                        <Image Source="{Binding Favicon}" Width="16" Height="16" Stretch="Uniform"
                                RenderOptions.BitmapScalingMode="HighQuality">
                             <Image.Style>
                                 <Style TargetType="Image">
@@ -210,6 +212,7 @@
                     </TextBlock>
                     <Button Grid.Column="2" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets"
                             FontSize="9" Width="20" Height="20" Padding="0" Tag="{Binding}"
+                            Panel.ZIndex="1"
                             Click="TabClose_Click" ToolTip="Fechar aba">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
@@ -483,6 +486,7 @@
                                     <Separator />
                                     <MenuItem x:Name="MenuVerticalTabs" Header="Abas laterais"
                                               IsCheckable="True" Click="MenuVerticalTabs_Click" />
+                                    <MenuItem Header="Adicionar perfil (Brave/Edge)…" Click="MenuProfiles_Click" />
                                     <MenuItem Header="Importar do Brave, Edge ou Chrome…" Click="MenuImportProfile_Click" />
                                     <MenuItem Header="Configurações" Click="MenuSettings_Click" />
                                     <MenuItem Header="Sobre o Velar" Click="MenuAbout_Click" />
@@ -703,15 +707,19 @@
                           DragCompleted="RailSplitter_DragCompleted" />
 
             <Grid Grid.Row="3" Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Grid x:Name="WebHost" Grid.Column="0" Background="{DynamicResource WindowBg}"
+                <Grid x:Name="WebHost" Grid.Row="1" Grid.Column="0" Background="{DynamicResource WindowBg}"
                       ClipToBounds="True" />
 
-                <Border x:Name="PanelHost" Grid.Column="1" Width="390"
+                <Border x:Name="PanelHost" Grid.Row="1" Grid.Column="1" Width="390"
                         Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource Border}"
                         BorderThickness="1,0,0,0" Visibility="Collapsed">
                     <Grid>
@@ -892,6 +900,131 @@
                         </Grid>
                     </Grid>
                 </Border>
+
+                <Grid x:Name="HistoryPage" Grid.ColumnSpan="2" Grid.RowSpan="2" Panel.ZIndex="6"
+                      Background="{DynamicResource WindowBg}" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="238" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Background="{DynamicResource ChromeBg}" BorderBrush="{DynamicResource Border}"
+                            BorderThickness="0,0,1,0">
+                        <StackPanel Margin="16,20,12,14">
+                            <StackPanel Orientation="Horizontal" Margin="2,0,0,20">
+                                <TextBlock Text="&#xE81C;" FontFamily="Segoe MDL2 Assets" FontSize="19"
+                                           Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
+                                <TextBlock Text="Histórico" FontSize="19" FontWeight="SemiBold"
+                                           Margin="10,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <Border Background="{DynamicResource TabActiveBg}" CornerRadius="8"
+                                    Padding="10,8" Margin="0,0,0,4">
+                                <TextBlock Text="Histórico do Velar" FontSize="12.5" FontWeight="SemiBold" />
+                            </Border>
+                            <Border CornerRadius="8" Padding="10,8" Margin="0,0,0,2">
+                                <TextBlock Text="Guias de outros dispositivos" FontSize="12.5"
+                                           Foreground="{DynamicResource TextSecondary}" />
+                            </Border>
+                            <Button Content="Excluir dados de navegação" HorizontalAlignment="Left"
+                                    Style="{StaticResource LinkButton}" FontSize="12"
+                                    Foreground="{DynamicResource TextSecondary}" Padding="10,8,0,8"
+                                    Click="HistoryPageClear_Click" />
+                            <Button HorizontalAlignment="Left"
+                                    Style="{StaticResource LinkButton}" FontSize="12"
+                                    Foreground="{DynamicResource Accent}" Padding="10,10,0,8"
+                                    Margin="0,14,0,0" Click="CloseHistoryPage_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE72B;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                               VerticalAlignment="Center" Margin="0,1,7,0" />
+                                    <TextBlock Text="Voltar às páginas" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid Grid.Column="1">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <TextBox x:Name="HistoryPageSearch" Margin="26,20,26,14" MaxWidth="720"
+                                 HorizontalAlignment="Stretch" Style="{StaticResource SearchBox}"
+                                 Tag="Histórico de pesquisa" TextChanged="HistoryPageSearch_TextChanged" />
+                        <ScrollViewer Grid.Row="1" Margin="26,0,26,18" VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="HistoryPageGroups" MaxWidth="980" HorizontalAlignment="Stretch" />
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
+
+                <StackPanel Grid.ColumnSpan="2" VerticalAlignment="Top">
+                    <Border x:Name="TranslateBar" Visibility="Collapsed"
+                            Margin="10,8,10,0" Background="{DynamicResource PanelBg}"
+                            BorderBrush="{DynamicResource Border}" BorderThickness="1"
+                            CornerRadius="10" Padding="14,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="30" Height="30" CornerRadius="8"
+                                    Background="{DynamicResource InputBg}" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE774;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                           Foreground="{DynamicResource Accent}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="12,0,14,0" VerticalAlignment="Center">
+                                <TextBlock Text="Traduzir esta página?" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock x:Name="TranslateHint" FontSize="11.5"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <Button Grid.Column="2" Content="Nunca traduzir este site" Margin="0,0,8,0"
+                                    Style="{StaticResource ActionButton}" Click="TranslateNeverSite_Click" />
+                            <Button x:Name="TranslateNowButton" Grid.Column="3" Content="Traduzir" Margin="0,0,6,0"
+                                    Style="{StaticResource PrimaryButton}" Click="TranslateNow_Click" />
+                            <Button Grid.Column="4" Content="&#xE70D;" ToolTip="Mais opções"
+                                    FontFamily="Segoe MDL2 Assets" FontSize="10"
+                                    Style="{StaticResource IconButton}" Click="TranslateMenu_Click" />
+                            <Button Grid.Column="5" Content="&#xE8BB;" ToolTip="Fechar"
+                                    FontFamily="Segoe MDL2 Assets" FontSize="10"
+                                    Style="{StaticResource IconButton}" Click="TranslateDismiss_Click" />
+                        </Grid>
+                    </Border>
+                    <Border x:Name="PasswordSaveBar" Visibility="Collapsed"
+                            Margin="10,8,10,0" Background="{DynamicResource PanelBg}"
+                            BorderBrush="{DynamicResource Border}" BorderThickness="1"
+                            CornerRadius="10" Padding="14,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="30" Height="30" CornerRadius="8"
+                                    Background="{DynamicResource InputBg}" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                           Foreground="{DynamicResource Accent}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="12,0,14,0" VerticalAlignment="Center">
+                                <TextBlock Text="Salvar senha?" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock x:Name="PasswordSaveHint" FontSize="11.5"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="Agora não" Style="{StaticResource ActionButton}" Margin="0,0,8,0"
+                                        Click="PasswordSaveDismiss_Click" />
+                                <Button Content="Salvar" Style="{StaticResource PrimaryButton}"
+                                        Click="PasswordSave_Click" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </StackPanel>
             </Grid>
 
             <Popup x:Name="ExtensionPopup" AllowsTransparency="True" StaysOpen="False"

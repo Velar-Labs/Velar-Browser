@@ -10,6 +10,7 @@ public partial class ExtensionWindow : Window
     private readonly CoreWebView2Environment _environment;
     private readonly string _url;
     private readonly bool _compact;
+    private bool _closing;
 
     public Action<string>? OpenUrl { get; set; }
 
@@ -28,9 +29,20 @@ public partial class ExtensionWindow : Window
         {
             Width = Math.Min(Width, SystemParameters.WorkArea.Width - 80);
             Height = Math.Min(Height, SystemParameters.WorkArea.Height - 120);
-            Deactivated += (_, _) => Close();
+            // Deactivation fires while WPF is already tearing the window down; closing it again
+            // from here throws InvalidOperationException.
+            Deactivated += (_, _) => CloseIfOpen();
         }
+        Closing += (_, _) => _closing = true;
         Loaded += OnLoaded;
+    }
+
+    private void CloseIfOpen()
+    {
+        if (_closing) return;
+        _closing = true;
+        try { Close(); }
+        catch (InvalidOperationException) { }
     }
 
     public void PlaceNear(FrameworkElement anchor)
@@ -55,7 +67,7 @@ public partial class ExtensionWindow : Window
                 if (!Uri.TryCreate(args.Uri, UriKind.Absolute, out var uri)) return;
                 if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return;
                 OpenUrl?.Invoke(uri.AbsoluteUri);
-                if (_compact) Close();
+                if (_compact) CloseIfOpen();
             };
             core.NavigationCompleted += async (_, args) =>
             {
@@ -110,5 +122,5 @@ public partial class ExtensionWindow : Window
         try { DragMove(); } catch (InvalidOperationException) { }
     }
 
-    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+    private void Close_Click(object sender, RoutedEventArgs e) => CloseIfOpen();
 }

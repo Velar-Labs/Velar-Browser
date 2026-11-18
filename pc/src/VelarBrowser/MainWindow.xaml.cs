@@ -1,6 +1,7 @@
 ﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -8,6 +9,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -27,7 +29,43 @@ public partial class MainWindow : Window
 {
     private const string NewTabUrl = "https://velar.local/newtab.html";
 
+    private const string PasswordScript =
+        "(function(){if(window.__velarCred)return;window.__velarCred=true;" +
+        "window.addEventListener('submit',function(e){try{" +
+        "if(e.defaultPrevented)return;" +
+        "var f=e.target;if(!f||!f.querySelector)return;" +
+        "var p=f.querySelector('input[type=password]');if(!p||!p.value)return;" +
+        "var u='';var list=f.querySelectorAll('input');" +
+        "for(var i=0;i<list.length;i++){var el=list[i];if(el===p)break;" +
+        "var t=(el.type||'text').toLowerCase();if(t==='text'||t==='email'||t==='tel')u=el.value;}" +
+        "if(!u)return;" +
+        "e.preventDefault();" +
+        "chrome.webview.postMessage({type:'velar-credential-offer',username:u,password:p.value});" +
+        "setTimeout(function(){try{HTMLFormElement.prototype.submit.call(f);}catch(err){}},150);" +
+        "}catch(err){}},false);" +
+        "window.__velarFill=function(u,p){try{" +
+        "var pw=document.querySelector('input[type=password]');if(!pw)return;" +
+        "var scope=pw.form||document;var list=scope.querySelectorAll('input');var prev=null;" +
+        "for(var i=0;i<list.length;i++){var el=list[i];if(el===pw)break;" +
+        "var t=(el.type||'text').toLowerCase();if(t==='text'||t==='email'||t==='tel')prev=el;}" +
+        "if(prev&&u){prev.value=u;prev.dispatchEvent(new Event('input',{bubbles:true}));}" +
+        "pw.value=p;pw.dispatchEvent(new Event('input',{bubbles:true}));" +
+        "}catch(err){}};" +
+        "})();";
+
+    // The popup is offered once per document, after load, using the page's declared language.
+    private const string LanguageScript =
+        "(function(){if(window.__velarLang)return;window.__velarLang=true;" +
+        "var sent=false;function detect(){try{if(sent)return;" +
+        "var l=((document.documentElement&&document.documentElement.lang)||'').toLowerCase();" +
+        "if(!l)return;sent=true;" +
+        "chrome.webview.postMessage({type:'velar-lang',lang:l.slice(0,12)});" +
+        "}catch(e){}}" +
+        "if(document.readyState==='complete')detect();else window.addEventListener('load',detect);" +
+        "})();";
+
     private readonly ProfileStore _profile;
+    private readonly PasswordVaultService _passwords;
     private readonly RuleStore _rules;
     private readonly ThemeService _theme;
     private readonly TabManager _tabs = new();
@@ -45,8 +83,12 @@ public partial class MainWindow : Window
     private CoreWebView2Environment? _publicEnv;
     private PrivateEnvironment? _privateEnv;
     private bool _closing;
+    private bool _clearOnExitDone;
     private bool _autoImportDone;
     private int _blockedUpdatePending;
+    private PendingCredential? _pendingCredential;
+
+    private sealed record PendingCredential(string Host, string Username, string Password);
 
     private enum PanelKind
     {
@@ -77,6 +119,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _profile = profile;
+        _passwords = new PasswordVaultService();
         _rules = rules;
         _theme = theme;
         _startupSection = startupSection;
@@ -120,6 +163,9 @@ public partial class MainWindow : Window
         _memoryTimer.Start();
         _hibernateTimer.Start();
         UpdateStats();
+        // Creating the WebView2 environment takes a few seconds on first use; start it now so
+        // the first tab does not sit on a blank window while the runtime boots.
+        _ = PrewarmEnvironmentAsync();
         FilterText.Text = _rules.IsLoaded ? $"Filtros: {FormatVersion(_rules.Version)}" : "Filtros: indisponíveis";
         if (!_rules.IsLoaded)
         {
@@ -181,7 +227,10 @@ public partial class MainWindow : Window
         var view = new WebView2
         {
             Visibility = Visibility.Collapsed,
-            ZoomFactor = Math.Clamp(_profile.Settings.ZoomPercent / 100.0, 0.25, 5.0)
+            ZoomFactor = Math.Clamp(_profile.Settings.ZoomPercent / 100.0, 0.25, 5.0),
+            // Matches WindowBg: the default white surface is what makes pages "flash" white
+            // before the first paint.
+            DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 0x15, 0x1A, 0x19)
         };
         tab.WebView = view;
         WebHost.Children.Add(view);
@@ -204,7 +253,6 @@ public partial class MainWindow : Window
             var target = string.IsNullOrWhiteSpace(tab.Url) ? NewTabUrl : tab.Url;
             view.Source = new Uri(target);
             UpdateWebVisibility();
-            if (!tab.IsPrivate) _ = AutoImportProfileAsync();
         }
         catch (Exception ex)
         {
@@ -224,6 +272,19 @@ public partial class MainWindow : Window
         }
         _privateEnv ??= await PrivateEnvironment.CreateAsync();
         return _privateEnv.Environment;
+    }
+
+    private async Task PrewarmEnvironmentAsync()
+    {
+        try
+        {
+            await GetEnvironmentAsync(false);
+        }
+        catch (Exception ex)
+        {
+            // EnsureWebViewAsync shows the failure when the user opens a tab.
+            CrashLog.Note("Pré-aquecimento do WebView2 falhou: " + ex.Message);
+        }
     }
 
     private async Task RefreshExtensionBadgesAsync()
@@ -420,6 +481,21 @@ public partial class MainWindow : Window
         }
     }
 
+    private void NavigateTranslation(BrowserTab tab, CoreWebView2 core, string translatedUrl)
+    {
+        if (!ReferenceEquals(tab.WebView?.CoreWebView2, core)) return;
+        try
+        {
+            core.Navigate(translatedUrl);
+            StatusText.Text = "Traduzindo a página…";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException
+                                       or System.Runtime.InteropServices.COMException)
+        {
+            StatusText.Text = "Não foi possível traduzir esta página.";
+        }
+    }
+
     private void WireCore(BrowserTab tab, WebView2 view, CoreWebView2 core)
     {
         core.Settings.AreDevToolsEnabled = false;
@@ -442,7 +518,38 @@ public partial class MainWindow : Window
             "e.preventDefault();e.stopPropagation();" +
             "window.chrome.webview.postMessage({type:'velar-shortcut',key:k,ctrl:ctrl,shift:e.shiftKey});" +
             "},true);})();");
+        _ = core.AddScriptToExecuteOnDocumentCreatedAsync(PasswordScript);
+        _ = core.AddScriptToExecuteOnDocumentCreatedAsync(LanguageScript);
         core.FaviconChanged += (_, _) => _ = LoadFaviconAsync(tab, core);
+        core.ContextMenuRequested += (_, args) =>
+        {
+            var pageUri = core.Source;
+            if (string.IsNullOrWhiteSpace(pageUri) || IsInternal(pageUri)) return;
+            try
+            {
+                if (!tab.IsPrivate && _passwords.FindForHost(UrlResolver.HostKey(pageUri)) is { } saved)
+                {
+                    var fill = core.Environment.CreateContextMenuItem(
+                        "Preencher senha salva", null, CoreWebView2ContextMenuItemKind.Command);
+                    fill.CustomItemSelected += (_, _) =>
+                        Dispatcher.BeginInvoke(new Action(() => FillSavedPasswordAsync(core, saved)));
+                    args.MenuItems.Add(fill);
+                }
+                if (TranslateService.ToPortuguese(pageUri) is { } translated)
+                {
+                    var item = core.Environment.CreateContextMenuItem(
+                        "Traduzir para o português", null, CoreWebView2ContextMenuItemKind.Command);
+                    item.CustomItemSelected += (_, _) =>
+                        Dispatcher.BeginInvoke(new Action(() => NavigateTranslation(tab, core, translated)));
+                    args.MenuItems.Add(item);
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException
+                                           or System.Runtime.InteropServices.COMException)
+            {
+                // The default context menu still works without the extra entries.
+            }
+        };
 
         var navSeq = 0L;
         core.NavigationStarting += (_, args) =>
@@ -451,7 +558,13 @@ public partial class MainWindow : Window
             if (args.IsUserInitiated) tab.NavFailures = 0;
             tab.IsLoading = true;
             tab.Url = args.Uri;
-            if (tab.IsActive) LoadingBar.Visibility = Visibility.Visible;
+            tab.DetectedLang = null;
+            tab.TranslateDismissed = false;
+            if (tab.IsActive)
+            {
+                LoadingBar.Visibility = Visibility.Visible;
+                TranslateBar.Visibility = Visibility.Collapsed;
+            }
             if (!IsInternal(args.Uri))
             {
                 _ = _cosmetics.ApplyForHostAsync(tab, core, UrlResolver.HostKey(args.Uri));
@@ -551,12 +664,28 @@ public partial class MainWindow : Window
                 {
                     _profile.AddHistory(tab.Url!, tab.Title);
                     HistoryList.Items.Refresh();
+                    if (_profile.Settings.SavePasswords &&
+                        _passwords.FindForHost(UrlResolver.HostKey(tab.Url)) is not null)
+                    {
+                        _ = AutofillSavedPasswordAsync(tab, core);
+                    }
+                    // Run the profile import only after the page settled: doing it while the
+                    // first navigation starts keeps the UI thread busy and delays the paint.
+                    _ = AutoImportProfileAsync();
                 }
                 if (IsNewTab(core.Source))
                 {
                     ApplyNewTabConfig(core);
                 }
                 if (tab.Favicon == null) _ = LoadFaviconAsync(tab, core);
+                // Login forms usually reload the same host after submit: only drop the offer
+                // once the user actually moved to another site.
+                if (_pendingCredential is { } pending &&
+                    !string.Equals(UrlResolver.HostKey(tab.Url), pending.Host,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    HidePasswordSaveBar();
+                }
             }
             else
             {
@@ -647,10 +776,16 @@ public partial class MainWindow : Window
                         ShowPanel(PanelKind.Bookmarks);
                         break;
                     case "velar-history":
-                        ShowPanel(PanelKind.History);
+                        OpenHistoryPage();
                         break;
                     case "velar-settings":
                         OpenSettings(SettingsSection.Appearance);
+                        break;
+                    case "velar-credential-offer":
+                        OfferCredentialSave(tab, core, root);
+                        break;
+                    case "velar-lang":
+                        OfferTranslation(tab, core, ReadString(root, "lang"));
                         break;
                     case "velar-pref":
                         if (ReadPreference(root) is { } pref)
@@ -750,6 +885,8 @@ public partial class MainWindow : Window
 
     private void OnActiveChanged(BrowserTab? tab)
     {
+        HidePasswordSaveBar();
+        TranslateBar.Visibility = Visibility.Collapsed;
         UpdateWebVisibility();
         UpdateImmersiveFromActiveTab();
         UpdateAddress();
@@ -757,6 +894,7 @@ public partial class MainWindow : Window
         UpdateBookmarkButton();
         UpdateNavigationButtons();
         if (tab == null) return;
+        RefreshTranslateBar();
         tab.LastAccess = DateTime.UtcNow;
         LoadingBar.Visibility = tab.IsLoading ? Visibility.Visible : Visibility.Collapsed;
         if (tab.WebView == null)
@@ -1104,6 +1242,9 @@ public partial class MainWindow : Window
                 return true;
             case Key.D:
                 ToggleBookmark();
+                return true;
+            case Key.H when !shift:
+                OpenHistoryPage();
                 return true;
             case Key.Tab:
                 CycleTab((Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1);
@@ -1483,6 +1624,8 @@ public partial class MainWindow : Window
             InitialSection = section,
             OpenUrl = url => _ = NewTabAsync(url, false),
             ClearDataAsync = ClearBrowsingDataAsync,
+            CoreProvider = () => _tabs.Active?.WebView?.CoreWebView2,
+            Passwords = _passwords,
             ReloadExtensions = ReloadExtensionTabs
         };
         if (dialog.ShowDialog() != true) return;
@@ -1576,6 +1719,12 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && HistoryPage.Visibility == Visibility.Visible)
+        {
+            CloseHistoryPage();
+            e.Handled = true;
+            return;
+        }
         if (TryShortcut(e.Key)) e.Handled = true;
         else if (e.Key == Key.F5)
         {
@@ -1718,6 +1867,9 @@ public partial class MainWindow : Window
         }
     }
 
+    private void MenuProfiles_Click(object sender, RoutedEventArgs e) =>
+        DeferSettings(SettingsSection.Profiles);
+
     private async void MenuImportProfile_Click(object sender, RoutedEventArgs e)
     {
         var core = _tabs.Active?.WebView?.CoreWebView2;
@@ -1788,7 +1940,282 @@ public partial class MainWindow : Window
 
     private void MenuNewPrivateTab_Click(object sender, RoutedEventArgs e) => _ = NewTabAsync(NewTabUrl, true);
 
-    private void MenuHistory_Click(object sender, RoutedEventArgs e) => ShowPanel(PanelKind.History);
+    private void MenuHistory_Click(object sender, RoutedEventArgs e) => OpenHistoryPage();
+
+    private void OpenHistoryPage()
+    {
+        PanelHost.Visibility = Visibility.Collapsed;
+        WebHost.Visibility = Visibility.Collapsed;
+        HistoryPage.Visibility = Visibility.Visible;
+        HistoryPageSearch.Text = "";
+        RenderHistoryPage();
+        HistoryPageSearch.Focus();
+    }
+
+    private void CloseHistoryPage()
+    {
+        HistoryPage.Visibility = Visibility.Collapsed;
+        WebHost.Visibility = Visibility.Visible;
+        UpdateWebVisibility();
+    }
+
+    private void CloseHistoryPage_Click(object sender, RoutedEventArgs e) => CloseHistoryPage();
+
+    private void HistoryPageSearch_TextChanged(object sender, TextChangedEventArgs e) => RenderHistoryPage();
+
+    private async void HistoryPageClear_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ClearDataWindow(_profile) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Request is not { } request) return;
+        var ok = await ClearBrowsingDataAsync(request);
+        StatusText.Text = ok ? "Dados de navegação excluídos." : "Não foi possível excluir os dados.";
+        RenderHistoryPage();
+    }
+
+    private void RenderHistoryPage()
+    {
+        HistoryPageGroups.Children.Clear();
+        var filter = HistoryPageSearch.Text.Trim();
+        IEnumerable<HistoryEntry> entries = _profile.History.OrderByDescending(h => h.VisitedAt);
+        if (filter.Length > 0)
+        {
+            entries = entries.Where(h =>
+                h.Title.Contains(filter, StringComparison.CurrentCultureIgnoreCase) ||
+                h.Url.Contains(filter, StringComparison.OrdinalIgnoreCase));
+        }
+        var groups = entries.GroupBy(h => h.VisitedAt.Date)
+            .OrderByDescending(g => g.Key)
+            .ToList();
+        if (groups.Count == 0)
+        {
+            HistoryPageGroups.Children.Add(new TextBlock
+            {
+                Text = filter.Length > 0
+                    ? "Nenhuma página encontrada para essa pesquisa."
+                    : "Ainda não há páginas no histórico.",
+                Style = (Style)FindResource("RowHint"),
+                Margin = new Thickness(4, 18, 0, 0)
+            });
+            return;
+        }
+        foreach (var group in groups)
+        {
+            HistoryPageGroups.Children.Add(new TextBlock
+            {
+                Text = HistoryDayLabel(group.Key),
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(4, 10, 0, 8)
+            });
+            var list = new StackPanel();
+            foreach (var entry in group) list.Children.Add(BuildHistoryRow(entry));
+            HistoryPageGroups.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Background = (Brush)FindResource("PanelBg"),
+                BorderBrush = (Brush)FindResource("Border"),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(4),
+                Margin = new Thickness(0, 0, 0, 8),
+                Child = list
+            });
+        }
+    }
+
+    private static string HistoryDayLabel(DateTime day)
+    {
+        var today = DateTime.Today;
+        var prefix = day == today ? "Hoje" : day == today.AddDays(-1) ? "Ontem" : "";
+        var longDate = day.ToString("dddd, d 'de' MMMM 'de' yyyy", CultureInfo.GetCultureInfo("pt-BR"));
+        return prefix.Length > 0 ? $"{prefix} - {longDate}" : longDate;
+    }
+
+    private UIElement BuildHistoryRow(HistoryEntry entry)
+    {
+        var host = UrlResolver.HostKey(entry.Url);
+        if (string.IsNullOrEmpty(host) && Uri.TryCreate(entry.Url, UriKind.Absolute, out var uri))
+            host = uri.Host;
+        var initial = (host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? host[4..] : host)
+            switch
+            {
+                { Length: > 0 } text => text[..1].ToUpperInvariant(),
+                _ => "?"
+            };
+
+        var row = new Border
+        {
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(8, 0, 2, 0),
+            Background = Brushes.Transparent
+        };
+        var grid = new Grid { Height = 40 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        grid.Children.Add(new TextBlock
+        {
+            Text = entry.VisitedAt.ToString("HH:mm"),
+            FontSize = 11.5,
+            Foreground = (Brush)FindResource("TextSecondary"),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+
+        var tile = new Border
+        {
+            Width = 16,
+            Height = 16,
+            CornerRadius = new CornerRadius(4),
+            Background = (Brush)FindResource("AccentSoft"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0, 10, 0),
+            Child = new TextBlock
+            {
+                Text = initial,
+                FontSize = 9,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = (Brush)FindResource("AccentText"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+        Grid.SetColumn(tile, 1);
+        grid.Children.Add(tile);
+
+        var title = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(0, 0, 8, 0)
+        };
+        title.Inlines.Add(new Run(string.IsNullOrWhiteSpace(entry.Title) ? entry.Url : entry.Title)
+        {
+            FontSize = 13,
+            Foreground = (Brush)FindResource("TextPrimary")
+        });
+        title.Inlines.Add(new Run("  " + host)
+        {
+            FontSize = 11.5,
+            Foreground = (Brush)FindResource("TextSecondary")
+        });
+        Grid.SetColumn(title, 2);
+        grid.Children.Add(title);
+
+        if (_profile.IsBookmarked(entry.Url))
+        {
+            var star = new Button
+            {
+                Content = "\uE735",
+                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                FontSize = 11,
+                Width = 24,
+                Height = 24,
+                Padding = new Thickness(0),
+                Style = (Style)FindResource("IconButton"),
+                Foreground = (Brush)FindResource("Accent"),
+                Tag = entry,
+                ToolTip = "Remover dos favoritos"
+            };
+            star.Click += HistoryPageStar_Click;
+            Grid.SetColumn(star, 3);
+            grid.Children.Add(star);
+        }
+
+        var menu = new Button
+        {
+            Content = "\uE712",
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 11,
+            Width = 26,
+            Height = 26,
+            Padding = new Thickness(0),
+            Style = (Style)FindResource("IconButton"),
+            Foreground = (Brush)FindResource("TextSecondary"),
+            Tag = entry,
+            ToolTip = "Mais ações"
+        };
+        menu.Click += HistoryPageMenu_Click;
+        Grid.SetColumn(menu, 4);
+        grid.Children.Add(menu);
+
+        row.Child = grid;
+        row.MouseEnter += (_, _) => row.Background = (Brush)FindResource("ControlHover");
+        row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
+        row.MouseLeftButtonDown += (_, args) =>
+        {
+            if (args.ClickCount != 2) return;
+            args.Handled = true;
+            OpenHistoryEntry(entry);
+        };
+        return row;
+    }
+
+    private void OpenHistoryEntry(HistoryEntry entry)
+    {
+        CloseHistoryPage();
+        var core = _tabs.Active?.WebView?.CoreWebView2;
+        if (core is null)
+        {
+            _ = NewTabAsync(entry.Url, false);
+            return;
+        }
+        try
+        {
+            core.Navigate(entry.Url);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException
+                                       or System.Runtime.InteropServices.COMException)
+        {
+            StatusText.Text = "Não foi possível abrir esta página.";
+        }
+    }
+
+    private void HistoryPageStar_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: HistoryEntry entry }) return;
+        var bookmark = _profile.Bookmarks.FirstOrDefault(b =>
+            string.Equals(b.Url, entry.Url, StringComparison.OrdinalIgnoreCase));
+        if (bookmark is null) _profile.AddBookmark(entry.Url, entry.Title);
+        else _profile.RemoveBookmark(bookmark.Id);
+        UpdateBookmarkButton();
+        RenderHistoryPage();
+    }
+
+    private void HistoryPageMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: HistoryEntry entry } button) return;
+        var menu = new ContextMenu();
+        var open = new MenuItem { Header = "Abrir em nova aba" };
+        open.Click += (_, _) => _ = NewTabAsync(entry.Url, false);
+        var copy = new MenuItem { Header = "Copiar link" };
+        copy.Click += (_, _) =>
+        {
+            try
+            {
+                Clipboard.SetText(entry.Url);
+                StatusText.Text = "Link copiado.";
+            }
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException
+                                           or InvalidOperationException)
+            {
+                StatusText.Text = "Não foi possível copiar o link.";
+            }
+        };
+        var remove = new MenuItem { Header = "Remover do histórico" };
+        remove.Click += (_, _) =>
+        {
+            _profile.RemoveHistory(entry.Id);
+            HistoryList.Items.Refresh();
+            RenderHistoryPage();
+        };
+        menu.Items.Add(open);
+        menu.Items.Add(copy);
+        menu.Items.Add(remove);
+        menu.PlacementTarget = button;
+        menu.IsOpen = true;
+    }
 
     private void MenuBookmarks_Click(object sender, RoutedEventArgs e) => ShowPanel(PanelKind.Bookmarks);
 
@@ -1798,11 +2225,85 @@ public partial class MainWindow : Window
 
     private async Task OpenClearDataAsync()
     {
-        var dialog = new ClearDataWindow { Owner = this };
+        var dialog = new ClearDataWindow(_profile) { Owner = this };
         if (dialog.ShowDialog() != true || dialog.Request is not { } request) return;
         if (await ClearBrowsingDataAsync(request))
         {
             StatusText.Text = "Dados de navegação excluídos.";
+        }
+    }
+
+    private void OfferCredentialSave(BrowserTab tab, CoreWebView2 core, JsonElement root)
+    {
+        if (tab.IsPrivate || !_profile.Settings.SavePasswords) return;
+        var pageUrl = core.Source ?? tab.Url ?? "";
+        if (IsInternal(pageUrl)) return;
+        var host = UrlResolver.HostKey(pageUrl);
+        var username = ReadString(root, "username");
+        var password = ReadString(root, "password");
+        if (host.Length == 0 || username.Length == 0 || password.Length == 0) return;
+        if (_passwords.FindForHost(host) is { } existing &&
+            existing.Username == username && existing.Password == password) return;
+        _pendingCredential = new PendingCredential(host, username, password);
+        PasswordSaveHint.Text = $"Salvar senha de {username} em {host}?";
+        PasswordSaveBar.Visibility = Visibility.Visible;
+    }
+
+    private static string ReadString(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? ""
+            : "";
+
+    private void HidePasswordSaveBar()
+    {
+        _pendingCredential = null;
+        PasswordSaveBar.Visibility = Visibility.Collapsed;
+    }
+
+    private void PasswordSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingCredential is not { } pending) return;
+        _passwords.Set(pending.Host, pending.Username, pending.Password);
+        HidePasswordSaveBar();
+        StatusText.Text = "Senha salva para " + pending.Host + ".";
+    }
+
+    private void PasswordSaveDismiss_Click(object sender, RoutedEventArgs e) => HidePasswordSaveBar();
+
+    private async Task AutofillSavedPasswordAsync(BrowserTab tab, CoreWebView2 core)
+    {
+        if (_passwords.FindForHost(UrlResolver.HostKey(tab.Url)) is not { } saved) return;
+        await Task.Delay(800);
+        try
+        {
+            if (!ReferenceEquals(tab.WebView?.CoreWebView2, core)) return;
+            await core.ExecuteScriptAsync(
+                "window.__velarFill && window.__velarFill(" +
+                JsonSerializer.Serialize(saved.Username) + "," +
+                JsonSerializer.Serialize(saved.Password) + ");");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException
+                                       or System.Runtime.InteropServices.COMException
+                                       or ObjectDisposedException)
+        {
+            // The tab was closed or the page has no login form.
+        }
+    }
+
+    private async void FillSavedPasswordAsync(CoreWebView2 core, SavedPassword saved)
+    {
+        try
+        {
+            await core.ExecuteScriptAsync(
+                "window.__velarFill && window.__velarFill(" +
+                JsonSerializer.Serialize(saved.Username) + "," +
+                JsonSerializer.Serialize(saved.Password) + ");");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException
+                                       or System.Runtime.InteropServices.COMException
+                                       or ObjectDisposedException)
+        {
+            StatusText.Text = "Não há formulário de senha nesta página.";
         }
     }
 
@@ -1833,6 +2334,10 @@ public partial class MainWindow : Window
                 _profile.ClearHistory(request.Start);
                 HistoryList.Items.Refresh();
             }
+            if (request.Has(ClearDataKinds.Passwords))
+            {
+                _passwords.ClearSince(request.Start);
+            }
             return true;
         }
         catch (Exception ex) when (ex is InvalidOperationException
@@ -1846,13 +2351,174 @@ public partial class MainWindow : Window
     private void MenuPasswords_Click(object sender, RoutedEventArgs e) =>
         DeferSettings(SettingsSection.Data);
 
-    private void MenuTranslate_Click(object sender, RoutedEventArgs e)
+    private void MenuTranslate_Click(object sender, RoutedEventArgs e) =>
+        TranslateActiveTab(_profile.Settings.TranslateTarget);
+
+    private static readonly (string Code, string Name)[] TranslateTargets =
     {
-        var url = _tabs.Active?.Url;
-        if (!IsRestorable(url)) return;
-        _ = NewTabAsync(
-            "https://translate.google.com/translate?sl=auto&tl=pt-BR&u=" + Uri.EscapeDataString(url!),
-            false);
+        ("pt", "Português"),
+        ("en", "Inglês"),
+        ("es", "Espanhol"),
+        ("fr", "Francês"),
+        ("de", "Alemão"),
+        ("it", "Italiano"),
+        ("ja", "Japonês"),
+        ("zh-CN", "Chinês"),
+        ("ru", "Russo"),
+        ("ar", "Árabe")
+    };
+
+    private static string LanguageCode(string lang)
+    {
+        var dash = lang.IndexOf('-');
+        return (dash > 0 ? lang[..dash] : lang).ToLowerInvariant();
+    }
+
+    private static string LanguageName(string code) => LanguageCode(code) switch
+    {
+        "pt" => "português",
+        "en" => "inglês",
+        "es" => "espanhol",
+        "fr" => "francês",
+        "de" => "alemão",
+        "it" => "italiano",
+        "ja" => "japonês",
+        "zh" => "chinês",
+        "ru" => "russo",
+        "ar" => "árabe",
+        "ko" => "coreano",
+        "nl" => "holandês",
+        "pl" => "polonês",
+        "tr" => "turco",
+        "hi" => "híndi",
+        _ => LanguageCode(code).ToUpperInvariant()
+    };
+
+    private void OfferTranslation(BrowserTab tab, CoreWebView2 core, string lang)
+    {
+        if (lang.Length == 0) return;
+        var url = core.Source ?? tab.Url ?? "";
+        if (IsInternal(url)) return;
+        if (url.Contains(".translate.goog", StringComparison.OrdinalIgnoreCase)) return;
+        tab.DetectedLang = lang;
+        if (ReferenceEquals(_tabs.Active, tab)) RefreshTranslateBar();
+    }
+
+    private void RefreshTranslateBar()
+    {
+        TranslateBar.Visibility = Visibility.Collapsed;
+        if (_tabs.Active is not { } tab) return;
+        if (tab.DetectedLang is not { } lang || tab.TranslateDismissed) return;
+        var primary = LanguageCode(lang);
+        if (primary.Length == 0 || primary == "pt") return;
+        var host = UrlResolver.HostKey(tab.Url);
+        if (_profile.Settings.NeverTranslateSites.Contains(host, StringComparer.OrdinalIgnoreCase)) return;
+        if (_profile.Settings.NeverTranslateLangs.Contains(primary, StringComparer.OrdinalIgnoreCase)) return;
+        var target = LanguageName(_profile.Settings.TranslateTarget);
+        TranslateHint.Text = $"Página em {LanguageName(primary)}. Traduza para {target}.";
+        TranslateNowButton.Content = "Traduzir para " + target;
+        TranslateBar.Visibility = Visibility.Visible;
+    }
+
+    private void TranslateActiveTab(string target)
+    {
+        if (_tabs.Active is not { } tab || tab.Url is not { } url) return;
+        if (TranslateService.ToLanguage(url, target) is not { } translated)
+        {
+            StatusText.Text = "Não foi possível traduzir esta página.";
+            return;
+        }
+        if (tab.WebView?.CoreWebView2 is { } core) NavigateTranslation(tab, core, translated);
+        tab.TranslateDismissed = true;
+        TranslateBar.Visibility = Visibility.Collapsed;
+    }
+
+    private void TranslateNow_Click(object sender, RoutedEventArgs e) =>
+        TranslateActiveTab(_profile.Settings.TranslateTarget);
+
+    private void TranslateDismiss_Click(object sender, RoutedEventArgs e)
+    {
+        if (_tabs.Active is { } tab) tab.TranslateDismissed = true;
+        TranslateBar.Visibility = Visibility.Collapsed;
+    }
+
+    private void TranslateNeverSite_Click(object sender, RoutedEventArgs e)
+    {
+        TranslateBar.Visibility = Visibility.Collapsed;
+        if (_tabs.Active is not { } tab) return;
+        var host = UrlResolver.HostKey(tab.Url);
+        if (host.Length > 0 &&
+            !_profile.Settings.NeverTranslateSites.Contains(host, StringComparer.OrdinalIgnoreCase))
+        {
+            _profile.Settings.NeverTranslateSites.Add(host);
+            _profile.Save();
+        }
+        tab.TranslateDismissed = true;
+        if (host.Length > 0) StatusText.Text = "O Velar não vai mais traduzir " + host + ".";
+    }
+
+    private void NeverTranslateLanguage(string primary)
+    {
+        TranslateBar.Visibility = Visibility.Collapsed;
+        if (primary.Length == 0) return;
+        if (!_profile.Settings.NeverTranslateLangs.Contains(primary, StringComparer.OrdinalIgnoreCase))
+        {
+            _profile.Settings.NeverTranslateLangs.Add(primary);
+            _profile.Save();
+        }
+        if (_tabs.Active is { } tab) tab.TranslateDismissed = true;
+        StatusText.Text = "O Velar não vai mais oferecer tradução de páginas em "
+                          + LanguageName(primary) + ".";
+    }
+
+    private void TranslateMenu_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        var choose = new MenuItem { Header = "Escolher outro idioma" };
+        foreach (var (code, name) in TranslateTargets)
+        {
+            var item = new MenuItem { Header = name, IsChecked = code == _profile.Settings.TranslateTarget };
+            item.Click += (_, _) =>
+            {
+                _profile.Settings.TranslateTarget = code;
+                _profile.Save();
+                TranslateActiveTab(code);
+            };
+            choose.Items.Add(item);
+        }
+        menu.Items.Add(choose);
+        menu.Items.Add(new Separator());
+
+        var primary = _tabs.Active?.DetectedLang is { } detected ? LanguageCode(detected) : "";
+        var neverLang = new MenuItem
+        {
+            Header = primary.Length == 0
+                ? "Nunca traduzir este idioma"
+                : "Nunca traduzir do " + LanguageName(primary)
+        };
+        neverLang.Click += (_, _) => NeverTranslateLanguage(primary);
+        menu.Items.Add(neverLang);
+
+        var neverSite = new MenuItem { Header = "Nunca traduzir este site" };
+        neverSite.Click += (_, _) => TranslateNeverSite_Click(this, new RoutedEventArgs());
+        menu.Items.Add(neverSite);
+
+        var wrongLanguage = new MenuItem
+        {
+            Header = primary.Length == 0
+                ? "A página não está nesse idioma"
+                : "A página não está em " + LanguageName(primary)
+        };
+        wrongLanguage.Click += (_, _) =>
+        {
+            if (_tabs.Active is { } tab) tab.TranslateDismissed = true;
+            TranslateBar.Visibility = Visibility.Collapsed;
+        };
+        menu.Items.Add(wrongLanguage);
+
+        menu.PlacementTarget = sender as UIElement;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
     }
 
     private void MenuSettings_Click(object sender, RoutedEventArgs e) =>
@@ -1928,8 +2594,34 @@ public partial class MainWindow : Window
         if (sender is FrameworkElement { Tag: DownloadItem item }) item.Cancel();
     }
 
-    private void Window_Closing(object? sender, CancelEventArgs e)
+    private async void Window_Closing(object? sender, CancelEventArgs e)
     {
+        if (!_clearOnExitDone)
+        {
+            var clear = _profile.Settings;
+            if (clear.ClearOnExit && clear.ClearOnExitKinds != ClearDataKinds.None)
+            {
+                e.Cancel = true;
+                _clearOnExitDone = true;
+                try
+                {
+                    var (start, end) = ClearDataRanges.Resolve(clear.ClearOnExitRange, DateTime.Now);
+                    await ClearBrowsingDataAsync(new ClearDataRequest
+                    {
+                        Kinds = clear.ClearOnExitKinds,
+                        Start = start,
+                        End = end
+                    });
+                }
+                catch (Exception ex)
+                {
+                    CrashLog.Write("Limpeza ao sair", ex);
+                }
+                Close();
+                return;
+            }
+            _clearOnExitDone = true;
+        }
         _closing = true;
         SaveWindowBounds();
         _memoryTimer.Stop();
@@ -1963,16 +2655,24 @@ public partial class MainWindow : Window
     {
         var s = _profile.Settings;
         if (!s.WindowBoundsSaved || s.WindowWidth < 640 || s.WindowHeight < 420) return;
-        var virtualScreen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
-            SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
-        var bounds = new Rect(s.WindowLeft, s.WindowTop, s.WindowWidth, s.WindowHeight);
-        bounds.Intersect(virtualScreen);
-        if (bounds.Width < 160 || bounds.Height < 120) return;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        Left = s.WindowLeft;
-        Top = s.WindowTop;
-        Width = s.WindowWidth;
-        Height = s.WindowHeight;
+        var work = SystemParameters.WorkArea;
+        Width = Math.Min(s.WindowWidth, work.Width);
+        Height = Math.Min(s.WindowHeight, work.Height);
+        // A saved position on a monitor that is gone would leave the window invisible;
+        // fall back to centering on the primary screen.
+        var visible = new Rect(s.WindowLeft, s.WindowTop, Width, Height);
+        visible.Intersect(work);
+        if (visible.Width < 160 || visible.Height < 120)
+        {
+            Left = work.Left + (work.Width - Width) / 2;
+            Top = work.Top + (work.Height - Height) / 2;
+        }
+        else
+        {
+            Left = s.WindowLeft;
+            Top = s.WindowTop;
+        }
         if (s.WindowMaximized) WindowState = WindowState.Maximized;
     }
 

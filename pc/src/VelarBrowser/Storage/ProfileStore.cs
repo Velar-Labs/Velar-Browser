@@ -8,6 +8,7 @@ public sealed class ProfileStore
     private const int HistoryCap = 5000;
     private readonly string _root;
     private readonly object _gate = new();
+    private System.Threading.Timer? _historySaveTimer;
 
     public AppSettings Settings { get; private set; } = new();
     public List<HistoryEntry> History { get; } = new();
@@ -72,6 +73,24 @@ public sealed class ProfileStore
             History.Insert(0, new HistoryEntry { Url = url, Title = title });
             if (History.Count > HistoryCap) History.RemoveRange(HistoryCap, History.Count - HistoryCap);
         }
+        // Navigation no longer waits for a full JSON rewrite; the window close path flushes it.
+        ScheduleHistorySave();
+    }
+
+    private void ScheduleHistorySave()
+    {
+        _historySaveTimer?.Dispose();
+        _historySaveTimer = new System.Threading.Timer(_ =>
+        {
+            try { Save(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }, null, 1500, Timeout.Infinite);
+    }
+
+    public void Flush()
+    {
+        _historySaveTimer?.Dispose();
+        _historySaveTimer = null;
         Save();
     }
 

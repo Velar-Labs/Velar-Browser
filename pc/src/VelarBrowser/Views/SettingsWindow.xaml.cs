@@ -21,6 +21,7 @@ public enum SettingsSection
     Shield,
     Bookmarks,
     Extensions,
+    Profiles,
     Data,
     About
 }
@@ -41,6 +42,10 @@ public partial class SettingsWindow : Window
     public Func<ClearDataRequest, Task<bool>>? ClearDataAsync { get; set; }
 
     public Action? ReloadExtensions { get; set; }
+
+    public Func<CoreWebView2?>? CoreProvider { get; set; }
+
+    public PasswordVaultService? Passwords { get; set; }
 
     public SettingsWindow(ProfileStore profile, ThemeService theme, RuleStore rules, ExtensionService extensions)
     {
@@ -191,6 +196,7 @@ public partial class SettingsWindow : Window
         PageShield.Visibility = section == SettingsSection.Shield ? Visibility.Visible : Visibility.Collapsed;
         PageBookmarks.Visibility = section == SettingsSection.Bookmarks ? Visibility.Visible : Visibility.Collapsed;
         PageExtensions.Visibility = section == SettingsSection.Extensions ? Visibility.Visible : Visibility.Collapsed;
+        PageProfiles.Visibility = section == SettingsSection.Profiles ? Visibility.Visible : Visibility.Collapsed;
         PageData.Visibility = section == SettingsSection.Data ? Visibility.Visible : Visibility.Collapsed;
         PageAbout.Visibility = section == SettingsSection.About ? Visibility.Visible : Visibility.Collapsed;
 
@@ -201,6 +207,9 @@ public partial class SettingsWindow : Window
                 break;
             case SettingsSection.Extensions:
                 _ = RefreshExtensionsAsync();
+                break;
+            case SettingsSection.Profiles:
+                BuildProfiles();
                 break;
             case SettingsSection.Data:
                 UpdateDataCounts();
@@ -238,6 +247,10 @@ public partial class SettingsWindow : Window
     {
         DataHistoryCount.Text = $"{_profile.History.Count:N0} entrada(s) no histórico.";
         DataBookmarksCount.Text = $"{_profile.Bookmarks.Count:N0} favorito(s) salvo(s).";
+        var passwords = Passwords?.Count ?? 0;
+        PasswordsCountText.Text = passwords == 0
+            ? "Nenhuma senha salva."
+            : $"{passwords:N0} senha(s) salva(s).";
     }
 
     private void BuildImportSources()
@@ -312,6 +325,100 @@ public partial class SettingsWindow : Window
         FooterStatus.Text = result.Summary;
         UpdateBookmarkCounts();
         UpdateDataCounts();
+    }
+
+    private void BuildProfiles()
+    {
+        ProfilesList.Children.Clear();
+        var sources = BrowserProfileImporter.DetectSources();
+        ProfilesEmptyText.Visibility = sources.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ProfilesStatusText.Text = sources.Length == 0
+            ? ""
+            : $"{sources.Length} perfil(is) encontrado(s) neste computador.";
+        foreach (var source in sources)
+        {
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var avatar = new Border
+            {
+                Width = 34,
+                Height = 34,
+                CornerRadius = new CornerRadius(17),
+                Background = (Brush)FindResource("AccentSoft"),
+                Margin = new Thickness(0, 0, 12, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = source.Browser[..1],
+                    FontSize = 14,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = (Brush)FindResource("AccentText"),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            row.Children.Add(avatar);
+
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(new TextBlock
+            {
+                Text = source.DisplayName,
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = (Brush)FindResource("TextPrimary")
+            });
+            text.Children.Add(new TextBlock
+            {
+                Text = "Favoritos, histórico e logins já salvos neste perfil",
+                FontSize = 11,
+                Foreground = (Brush)FindResource("TextSecondary"),
+                TextWrapping = TextWrapping.Wrap
+            });
+            Grid.SetColumn(text, 1);
+            row.Children.Add(text);
+
+            var button = new Button
+            {
+                Content = "Importar",
+                Tag = source,
+                Style = (Style)FindResource("ActionButton"),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            button.Click += ImportProfile_Click;
+            Grid.SetColumn(button, 2);
+            row.Children.Add(button);
+
+            ProfilesList.Children.Add(row);
+        }
+    }
+
+    private async void ImportProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: BrowserProfileImporter.ProfileSource source } button) return;
+        button.IsEnabled = false;
+        button.Content = "Importando…";
+        ProfilesStatusText.Text = $"Importando o perfil {source.DisplayName}…";
+        try
+        {
+            var result = await BrowserProfileImporter.RunAsync(_profile, CoreProvider?.Invoke(),
+                force: true, chosen: source);
+            ProfilesStatusText.Text = result;
+            FooterStatus.Text = result;
+            UpdateBookmarkCounts();
+            UpdateDataCounts();
+        }
+        catch (Exception ex)
+        {
+            ProfilesStatusText.Text = "Falha ao importar: " + ex.Message;
+        }
+        finally
+        {
+            button.IsEnabled = true;
+            button.Content = "Importar";
+        }
     }
 
     private const string EngineStartingMessage = "Abrindo o motor do navegador…";
@@ -460,7 +567,7 @@ public partial class SettingsWindow : Window
 
     private async void ClearData_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new ClearDataWindow { Owner = this };
+        var dialog = new ClearDataWindow(_profile) { Owner = this };
         if (dialog.ShowDialog() != true || dialog.Request is not { } request) return;
         ClearDataButton.IsEnabled = false;
         DataStatusText.Text = "Excluindo…";
@@ -488,6 +595,18 @@ public partial class SettingsWindow : Window
     {
         if (request.Kinds.HasFlag(ClearDataKinds.History)) _profile.ClearHistory(request.Start);
         return true;
+    }
+
+    private void ViewPasswords_Click(object sender, RoutedEventArgs e)
+    {
+        if (Passwords is null)
+        {
+            DataStatusText.Text = "O cofre de senhas ainda não iniciou.";
+            return;
+        }
+        var window = new PasswordsWindow(Passwords) { Owner = this };
+        window.ShowDialog();
+        UpdateDataCounts();
     }
 
     private void ManageExtensions_Click(object sender, RoutedEventArgs e) => ContentScroll.ScrollToTop();
