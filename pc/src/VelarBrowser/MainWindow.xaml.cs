@@ -502,7 +502,9 @@ public partial class MainWindow : Window
         core.Settings.AreDefaultContextMenusEnabled = true;
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = true;
-        core.Profile.IsPasswordAutosaveEnabled = _profile.Settings.SavePasswords;
+        // The vault is the only password store: WebView2's own manager would fill logins
+        // without the person asking, so it stays off regardless of the settings.
+        core.Profile.IsPasswordAutosaveEnabled = false;
         core.Profile.IsGeneralAutofillEnabled = _profile.Settings.AutofillSuggestions;
         _shields.Attach(tab, core);
         _cosmetics.Attach(tab, core);
@@ -1615,7 +1617,7 @@ public partial class MainWindow : Window
         foreach (var tab in _tabs.Tabs)
         {
             if (tab.WebView?.CoreWebView2 is not { } core) continue;
-            core.Profile.IsPasswordAutosaveEnabled = _profile.Settings.SavePasswords;
+            core.Profile.IsPasswordAutosaveEnabled = false;
             core.Profile.IsGeneralAutofillEnabled = _profile.Settings.AutofillSuggestions;
         }
         _ = RefreshExtensionBadgesAsync();

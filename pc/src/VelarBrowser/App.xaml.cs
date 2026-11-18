@@ -123,13 +123,27 @@ public partial class App : Application
 
 public static class CrashLog
 {
+    // A runaway error loop would otherwise grow the file without limit; past the cap the
+    // oldest half is dropped so recent entries survive.
+    private const long MaxBytes = 1024 * 1024;
+
     public static string Path => System.IO.Path.Combine(AppPaths.Root, "crash.log");
 
     public static void Write(string source, Exception? exception)
     {
+        Append($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {source}: {exception}\n\n");
+    }
+
+    public static void Note(string message)
+    {
+        Append($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}\n");
+    }
+
+    private static void Append(string text)
+    {
         try
         {
-            var text = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {source}: {exception}\n\n";
+            Trim();
             System.IO.File.AppendAllText(Path, text);
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
@@ -138,15 +152,29 @@ public static class CrashLog
         }
     }
 
-    public static void Note(string message)
+    private static void Trim()
     {
-        try
+        var file = new System.IO.FileInfo(Path);
+        if (file.Exists && file.Length > MaxBytes) TrimToHalf(Path, MaxBytes);
+    }
+
+    internal static void TrimToHalf(string path, long maxBytes)
+    {
+        var keep = (int)(maxBytes / 2);
+        var buffer = new byte[keep];
+        int read;
+        using (var stream = new System.IO.FileStream(
+                   path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite))
         {
-            System.IO.File.AppendAllText(Path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}\n");
+            stream.Seek(-keep, System.IO.SeekOrigin.End);
+            read = 0;
+            while (read < keep)
+            {
+                var count = stream.Read(buffer, read, keep - read);
+                if (count <= 0) break;
+                read += count;
+            }
         }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
-        {
-            // Logging must never take the browser down.
-        }
+        System.IO.File.WriteAllBytes(path, buffer.AsSpan(0, read).ToArray());
     }
 }

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Não foi possível carregar</title>
 <style>
   :root { --bg:#f6f8f9; --card:#fff; --text:#16211f; --muted:#54635f; --accent:#0e9f7c; --border:#dce3e6; }
@@ -51,31 +52,6 @@
   </div>
   <div class="hint">Código: <span id="code">desconhecido</span> · Verifique sua conexão e tente de novo.</div>
 </div>
-<script>
-  (function () {
-    var params = new URLSearchParams(location.search);
-    var target = params.get('url') || '';
-    var code = params.get('code') || '';
-    var safe = /^https?:\/\//i.test(target) ? target : '';
-    document.getElementById('target').textContent = target;
-    document.getElementById('code').textContent = code || 'desconhecido';
-    if (code && /CERT|SSL|TLS/i.test(code)) {
-      document.getElementById('message').textContent =
-        'A conexão segura com este site não pôde ser verificada.';
-    } else if (/NAME_NOT_RESOLVED|HOST_NAME/i.test(code)) {
-      document.getElementById('message').textContent =
-        'O endereço do site não foi encontrado. Confira se digitou corretamente.';
-    } else if (/TIMEOUT|CONNECTION/i.test(code)) {
-      document.getElementById('message').textContent =
-        'O site demorou demais para responder ou recusou a conexão.';
-    }
-    document.getElementById('retry').addEventListener('click', function () {
-      if (safe) location.href = safe;
-    });
-    document.getElementById('back').addEventListener('click', function () {
-      if (history.length > 1) history.back();
-    });
-  })();
-</script>
+<script src="error.js"></script>
 </body>
 </html>

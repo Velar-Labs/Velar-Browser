@@ -24,6 +24,7 @@
   <ItemGroup>
     <Content Include="Assets\**\*" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Filters\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <InternalsVisibleTo Include="VelarBrowser.Tests" />
   </ItemGroup>
 
 </Project>

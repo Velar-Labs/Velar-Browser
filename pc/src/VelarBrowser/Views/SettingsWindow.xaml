@@ -729,7 +729,7 @@
                                     <TextBlock Text="Senhas e logins" Style="{StaticResource RowTitle}" Margin="0,0,0,6" />
                                     <TextBlock Text="As senhas salvas ficam criptografadas neste computador. Para ver uma senha, o Velar pede o PIN do Windows."
                                                Style="{StaticResource RowHint}" Margin="0,0,0,10" />
-                                    <CheckBox x:Name="SavePasswordsBox" Content="Oferecer para salvar e preencher senhas" Margin="0,0,0,10" />
+                                    <CheckBox x:Name="SavePasswordsBox" Content="Oferecer para salvar senhas (o preenchimento é sempre manual, pelo menu do campo)" Margin="0,0,0,10" />
                                     <StackPanel Orientation="Horizontal">
                                         <Button x:Name="ViewPasswordsButton" Content="Senhas salvas"
                                                 Style="{StaticResource ActionButton}" Margin="0,0,10,0"
