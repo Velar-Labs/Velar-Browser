@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://www.google.com; connect-src https://geocoding-api.open-meteo.com https://api.open-meteo.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://www.google.com https://*.gstatic.com; connect-src https://geocoding-api.open-meteo.com https://api.open-meteo.com; base-uri 'none'; form-action 'none'">
 <title>Nova aba</title>
 <style>
   :root {
@@ -253,7 +253,7 @@
   .ai-row .chip { background: var(--glass-strong); }
 
   .dock {
-    display: flex; gap: 10px; margin-top: 6px; align-self: flex-start;
+    display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 2px; align-self: flex-start;
   }
   .dock a {
     width: 40px; height: 40px; border-radius: 50%;
@@ -265,6 +265,48 @@
   }
   .dock a:hover { transform: translateY(-3px); }
   .dock a img { width: 22px; height: 22px; border-radius: 50%; }
+  .dock .dock-add {
+    width: 40px; height: 40px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--glass); border: 1px dashed var(--glass-border);
+    box-shadow: var(--shadow); color: var(--muted); font-size: 20px; font-weight: 400;
+    transition: transform .15s ease, color .15s ease;
+  }
+  .dock .dock-add:hover { transform: translateY(-3px); color: var(--text); }
+
+  .dock-editor { display: flex; flex-direction: column; gap: 4px; max-height: 170px; overflow: auto; }
+  .dock-editor-row {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px;
+    background: var(--hover); font-size: 12.5px;
+  }
+  .dock-editor-row .mark {
+    width: 22px; height: 22px; border-radius: 50%; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10.5px; font-weight: 700; color: #fff;
+  }
+  .dock-editor-row .meta { flex: 1; min-width: 0; }
+  .dock-editor-row .meta span, .dock-editor-row .meta small {
+    display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .dock-editor-row .meta small { color: var(--muted); font-size: 10.5px; }
+  .dock-editor-row .remove {
+    width: 24px; height: 24px; border-radius: 7px; flex: none; color: var(--muted);
+    display: flex; align-items: center; justify-content: center; font-size: 11px;
+  }
+  .dock-editor-row .remove:hover { background: rgba(239, 68, 68, .18); color: #ef4444; }
+  .dock-add-form { display: flex; gap: 6px; margin-top: 8px; }
+  .dock-add-form input {
+    min-width: 0; padding: 8px 10px; border-radius: 9px; font-size: 12.5px;
+    background: var(--hover); border: 1px solid var(--glass-border); color: inherit; outline: none;
+  }
+  .dock-add-form input:focus { border-color: var(--accent); }
+  #dockName { flex: 0 0 82px; }
+  #dockUrl { flex: 1; }
+  .dock-add-form button {
+    padding: 8px 12px; border-radius: 9px; font-size: 12.5px; flex: none;
+    background: var(--accent); border: 1px solid var(--accent); color: #06231c;
+  }
+  .dock-status { font-size: 11.5px; color: var(--muted); margin-top: 6px; min-height: 14px; }
 
   .customize-btn {
     width: 46px; height: 46px; border-radius: 50%;
@@ -299,7 +341,7 @@
     display: flex; align-items: center; justify-content: center;
     font-weight: 700; font-size: 15px; color: #fff;
   }
-  .customize-panel { right: 22px; bottom: 78px; width: 320px; }
+  .customize-panel { right: 22px; bottom: 78px; width: 320px; max-height: min(74vh, 620px); overflow: auto; }
   .group { margin-bottom: 16px; }
   .group:last-child { margin-bottom: 0; }
   .group-label { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
@@ -457,12 +499,12 @@
 
 <footer class="bottom">
   <div class="ai-area">
+    <div class="dock" id="dock"></div>
     <button class="ai-pill" id="btnAi" aria-expanded="false" title="Ferramentas de IA">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"/></svg>
       Ferramentas de IA
     </button>
     <div class="ai-row" id="aiRow"></div>
-    <div class="dock" id="dock"></div>
   </div>
   <button class="customize-btn" id="btnCustomize" title="Personalizar página inicial" aria-label="Personalizar página inicial">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
@@ -495,6 +537,17 @@
       <div class="toggle-row">Ferramentas de IA <button class="switch" role="switch" data-toggle="ai" aria-checked="true"></button></div>
       <div class="toggle-row">Cidade do clima <button class="switch" role="switch" data-toggle="city" aria-checked="false"></button></div>
     </div>
+  </div>
+  <div class="group">
+    <div class="group-label">Atalhos da barra</div>
+    <div class="dock-editor" id="dockEditor"></div>
+    <form class="dock-add-form" id="dockAddForm">
+      <input id="dockName" type="text" maxlength="24" placeholder="Nome" autocomplete="off" aria-label="Nome do atalho" />
+      <input id="dockUrl" type="text" placeholder="ex.: github.com" autocomplete="off" aria-label="Endereço do site" />
+      <button type="submit">Adicionar</button>
+    </form>
+    <div class="dock-status" id="dockStatus"></div>
+    <button class="ghost-btn" id="btnDockReset" style="margin-top:8px; width:100%">Restaurar atalhos padrão</button>
   </div>
   <div class="group">
     <div class="group-label">Textos</div>

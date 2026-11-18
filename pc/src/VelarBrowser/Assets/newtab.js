@@ -7,6 +7,71 @@
     { title: "GitHub", url: "https://github.com", color: "#24292f", letter: "GH" }
   ];
 
+  var DOCK_PALETTE = ["#ff0033", "#4285f4", "#24292f", "#0f9d58", "#f4b400",
+    "#8e44ad", "#e8710a", "#12b5cb"];
+  var MAX_DOCK = 12;
+
+  function normalizeSiteUrl(value) {
+    var text = String(value || "").trim();
+    if (!text) return null;
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) text = "https://" + text;
+    try {
+      var url = new URL(text);
+      if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+      if (!url.hostname || url.hostname.indexOf(".") < 0) return null;
+      return url.href.length > 2000 ? null : url.href;
+    } catch (e) { return null; }
+  }
+
+  function hostOf(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ""); } catch (e) { return ""; }
+  }
+
+  function colorForHost(host) {
+    var hash = 0;
+    for (var i = 0; i < host.length; i++) hash = (hash * 31 + host.charCodeAt(i)) >>> 0;
+    return DOCK_PALETTE[hash % DOCK_PALETTE.length];
+  }
+
+  function letterFor(title, host) {
+    var source = title || host || "?";
+    var match = source.match(/[A-Za-z0-9À-ÿ]/);
+    return (match ? match[0] : "?").toUpperCase();
+  }
+
+  function normalizeSite(entry) {
+    if (!entry) return null;
+    var url = normalizeSiteUrl(entry.url);
+    if (!url) return null;
+    var host = hostOf(url);
+    var title = String(entry.title || "").trim() || host;
+    if (title.length > 28) title = title.slice(0, 28);
+    var letter = String(entry.letter || "").trim();
+    if (!/^[A-Za-z0-9À-ÿ]{1,2}$/.test(letter)) letter = letterFor(title, host);
+    return {
+      title: title,
+      url: url,
+      color: /^#[0-9a-f]{6}$/i.test(entry.color || "") ? entry.color : colorForHost(host),
+      letter: letter
+    };
+  }
+
+  function defaultDockSites() {
+    return DEFAULT_SITES.map(normalizeSite).filter(Boolean);
+  }
+
+  function dockSites() {
+    var stored = store.get("dockSites", null);
+    if (!Array.isArray(stored)) return defaultDockSites();
+    return stored.map(normalizeSite).filter(Boolean).slice(0, MAX_DOCK);
+  }
+
+  function persistDock(list) {
+    store.set("dockSites", list.slice(0, MAX_DOCK));
+    renderDock();
+    renderDockEditor();
+  }
+
   var ENGINES = {
     "default": { name: "Padrão", color: "#2dd4a7", letter: "V", template: "" },
     "google": { name: "Google", color: "#4285f4", letter: "G", template: "https://www.google.com/search?q={0}" },
@@ -205,28 +270,129 @@
   function renderDock() {
     var host = $("dock");
     host.innerHTML = "";
-    DEFAULT_SITES.forEach(function (site) {
+    dockSites().forEach(function (site) {
       var link = document.createElement("a");
       link.href = site.url;
       link.title = site.title;
       link.setAttribute("aria-label", site.title);
       link.style.background = site.color;
       link.textContent = site.letter;
-      var image = document.createElement("img");
-      image.alt = "";
-      image.referrerPolicy = "no-referrer";
-      image.src = "https://www.google.com/s2/favicons?sz=64&domain=" + new URL(site.url).hostname;
-      image.onload = function () {
-        link.textContent = "";
-        link.style.background = "var(--glass-strong)";
-        link.appendChild(image);
-      };
+      var siteDomain = hostOf(site.url);
+      if (siteDomain) {
+        var image = document.createElement("img");
+        image.alt = "";
+        image.referrerPolicy = "no-referrer";
+        image.src = "https://www.google.com/s2/favicons?sz=64&domain=" + encodeURIComponent(siteDomain);
+        image.onload = function () {
+          link.textContent = "";
+          link.style.background = "var(--glass-strong)";
+          link.appendChild(image);
+        };
+        image.onerror = function () { image.remove(); };
+      }
       link.addEventListener("click", function (event) {
         event.preventDefault();
         send({ type: "velar-navigate", url: site.url });
       });
       host.appendChild(link);
     });
+    var add = document.createElement("button");
+    add.type = "button";
+    add.className = "dock-add";
+    add.title = "Adicionar site";
+    add.setAttribute("aria-label", "Adicionar site à barra de atalhos");
+    add.textContent = "+";
+    add.addEventListener("click", function (event) {
+      event.stopPropagation();
+      openDockEditor();
+    });
+    host.appendChild(add);
+  }
+
+  function renderDockEditor() {
+    var host = $("dockEditor");
+    host.innerHTML = "";
+    var sites = dockSites();
+    if (!sites.length) {
+      var empty = document.createElement("div");
+      empty.className = "dock-status";
+      empty.textContent = "Nenhum atalho. Adicione um site abaixo.";
+      host.appendChild(empty);
+    }
+    sites.forEach(function (site, index) {
+      var row = document.createElement("div");
+      row.className = "dock-editor-row";
+      var mark = document.createElement("span");
+      mark.className = "mark";
+      mark.style.background = site.color;
+      mark.textContent = site.letter;
+      var meta = document.createElement("div");
+      meta.className = "meta";
+      var name = document.createElement("span");
+      name.textContent = site.title;
+      var hostLabel = document.createElement("small");
+      hostLabel.textContent = hostOf(site.url);
+      meta.appendChild(name);
+      meta.appendChild(hostLabel);
+      var remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "remove";
+      remove.title = "Remover atalho";
+      remove.setAttribute("aria-label", "Remover " + site.title);
+      remove.textContent = "✕";
+      remove.addEventListener("click", function (event) {
+        event.stopPropagation();
+        var next = dockSites();
+        next.splice(index, 1);
+        $("dockStatus").textContent = "Atalho removido.";
+        persistDock(next);
+      });
+      row.appendChild(mark);
+      row.appendChild(meta);
+      row.appendChild(remove);
+      host.appendChild(row);
+    });
+  }
+
+  function addDockSite() {
+    var status = $("dockStatus");
+    var url = normalizeSiteUrl($("dockUrl").value);
+    if (!url) {
+      status.textContent = "Informe um endereço válido (ex.: github.com).";
+      return;
+    }
+    var list = dockSites();
+    if (list.length >= MAX_DOCK) {
+      status.textContent = "Limite de " + MAX_DOCK + " atalhos atingido.";
+      return;
+    }
+    if (list.some(function (site) { return site.url === url; })) {
+      status.textContent = "Este site já está na barra.";
+      return;
+    }
+    var name = $("dockName").value.trim();
+    var host = hostOf(url);
+    list.push({
+      title: name || host,
+      url: url,
+      color: colorForHost(host),
+      letter: letterFor(name, host)
+    });
+    persistDock(list);
+    $("dockName").value = "";
+    $("dockUrl").value = "";
+    status.textContent = "Atalho adicionado.";
+    $("dockUrl").focus();
+  }
+
+  function openDockEditor() {
+    var panel = $("customizePanel");
+    if (!panel.classList.contains("open")) {
+      closePanels();
+      panel.classList.add("open");
+    }
+    panel.scrollTop = panel.scrollHeight;
+    setTimeout(function () { $("dockName").focus(); }, 40);
   }
 
   function renderApps() {
@@ -462,6 +628,16 @@
       closePanels();
       send({ type: "velar-settings" });
     });
+    $("dockAddForm").addEventListener("submit", function (event) {
+      event.preventDefault();
+      addDockSite();
+    });
+    $("btnDockReset").addEventListener("click", function () {
+      try { localStorage.removeItem("velar.dockSites"); } catch (e) { }
+      renderDock();
+      renderDockEditor();
+      $("dockStatus").textContent = "Atalhos padrão restaurados.";
+    });
     $("btnEditGreeting").addEventListener("click", function () {
       closePanels();
       editGreeting();
@@ -557,6 +733,7 @@
     applyAccent(config.accent);
     renderEngines();
     renderDock();
+    renderDockEditor();
     renderGreeting();
   }
 
@@ -590,6 +767,7 @@
     applyBackground(store.get("background", "photo"));
     renderEngines();
     renderDock();
+    renderDockEditor();
     renderGreeting();
   }
   $("weatherCityText").textContent = city;

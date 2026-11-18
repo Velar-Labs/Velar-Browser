@@ -11,6 +11,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -152,6 +153,15 @@ public partial class MainWindow : Window
         ApplyTabLayout();
         ApplyBookmarksBar();
         RestoreWindowBounds();
+        // A borderless WindowChrome window maximizes to the whole monitor, which puts the
+        // status bar and the new-tab dock behind the taskbar. Clamp the maximized rect to
+        // the monitor work area instead.
+        SourceInitialized += (_, _) =>
+        {
+            _hwndSource = PresentationSource.FromVisual(this) as HwndSource;
+            _hwndSource?.AddHook(MaximizeWorkAreaProc);
+        };
+        Closed += (_, _) => _hwndSource?.RemoveHook(MaximizeWorkAreaProc);
         PreviewMouseMove += Window_PreviewMouseMove;
         PreviewMouseLeftButtonUp += (_, _) => EndTabTear();
         LostMouseCapture += (_, _) => _tearArmed = false;
@@ -883,6 +893,7 @@ public partial class MainWindow : Window
                     args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                 {
                     tab.NavFailures++;
+                    CrashLog.Note($"Navegação falhou em {failed} ({args.WebErrorStatus}); tentativa {tab.NavFailures}");
                     if (tab.NavFailures <= 2)
                     {
                         tab.IsLoading = true;
@@ -1771,6 +1782,43 @@ public partial class MainWindow : Window
         return new Rect(topLeft, bottomRight);
     }
 
+    private HwndSource? _hwndSource;
+
+    private const int WmGetMinMaxInfo = 0x0024;
+
+    private IntPtr MaximizeWorkAreaProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != WmGetMinMaxInfo) return IntPtr.Zero;
+        var monitor = MonitorFromWindow(hwnd, 2);
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfo(monitor, ref info)) return IntPtr.Zero;
+        var mmi = Marshal.PtrToStructure<MINMAXINFO>(lParam);
+        mmi.ptMaxPosition.X = info.rcWork.Left - info.rcMonitor.Left;
+        mmi.ptMaxPosition.Y = info.rcWork.Top - info.rcMonitor.Top;
+        mmi.ptMaxSize.X = info.rcWork.Right - info.rcWork.Left;
+        mmi.ptMaxSize.Y = info.rcWork.Bottom - info.rcWork.Top;
+        Marshal.StructureToPtr(mmi, lParam, false);
+        handled = true;
+        return IntPtr.Zero;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MINMAXINFO
+    {
+        public POINT ptReserved;
+        public POINT ptMaxSize;
+        public POINT ptMaxPosition;
+        public POINT ptMinTrackSize;
+        public POINT ptMaxTrackSize;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct MONITORINFO
     {
@@ -2137,7 +2185,6 @@ public partial class MainWindow : Window
 
     private void Window_StateChanged(object? sender, EventArgs e)
     {
-        RootBorder.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
         MaximizeButton.Content = WindowState == WindowState.Maximized ? "\uE923" : "\uE922";
     }
 
