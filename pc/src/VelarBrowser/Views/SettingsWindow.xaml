@@ -297,6 +297,24 @@
                             </Border>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
+                                    <TextBlock Text="Tema dos sites" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Força o modo claro ou escuro nas páginas, sem mudar as cores do sistema nem do navegador."
+                                               Style="{StaticResource RowHint}" Margin="0,0,0,12" />
+                                    <Border Background="{DynamicResource InputBg}" CornerRadius="9" Padding="2"
+                                            HorizontalAlignment="Left">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="SiteThemeSystem" GroupName="SiteTheme" Style="{StaticResource SegmentOption}"
+                                                         Content="Seguir sistema" />
+                                            <RadioButton x:Name="SiteThemeLight" GroupName="SiteTheme" Style="{StaticResource SegmentOption}"
+                                                         Content="Claro" />
+                                            <RadioButton x:Name="SiteThemeDark" GroupName="SiteTheme" Style="{StaticResource SegmentOption}"
+                                                         Content="Escuro" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
                                     <TextBlock Text="Cor de destaque" Style="{StaticResource RowTitle}" />
                                     <TextBlock Text="Pinta o navegador inteiro: janela, barras, abas, botões e detalhes."
                                                Style="{StaticResource RowHint}" Margin="0,0,0,12" />

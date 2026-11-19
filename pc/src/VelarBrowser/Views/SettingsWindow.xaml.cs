@@ -79,6 +79,19 @@ public partial class SettingsWindow : Window
                 break;
         }
 
+        switch (settings.SiteTheme)
+        {
+            case AppTheme.Light:
+                SiteThemeLight.IsChecked = true;
+                break;
+            case AppTheme.Dark:
+                SiteThemeDark.IsChecked = true;
+                break;
+            default:
+                SiteThemeSystem.IsChecked = true;
+                break;
+        }
+
         foreach (var swatch in new[] { AccentGreen, AccentBlue, AccentViolet, AccentOrange, AccentRose, AccentSlate })
         {
             swatch.IsChecked = string.Equals(swatch.Tag as string, settings.AccentColor,
@@ -724,6 +737,11 @@ public partial class SettingsWindow : Window
         settings.Theme = ThemeDark.IsChecked == true
             ? AppTheme.Dark
             : ThemeLight.IsChecked == true
+                ? AppTheme.Light
+                : AppTheme.System;
+        settings.SiteTheme = SiteThemeDark.IsChecked == true
+            ? AppTheme.Dark
+            : SiteThemeLight.IsChecked == true
                 ? AppTheme.Light
                 : AppTheme.System;
         settings.SearchEngine = SearchDuck.IsChecked == true

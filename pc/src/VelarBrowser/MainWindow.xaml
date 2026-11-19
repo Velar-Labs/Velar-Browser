@@ -243,7 +243,7 @@
 
             <Border Grid.Row="0" Grid.Column="2" Background="{DynamicResource ChromeBg}"
                     BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1"
-                    MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                    PreviewMouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />

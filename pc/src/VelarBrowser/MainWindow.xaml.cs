@@ -353,6 +353,13 @@ public partial class MainWindow : Window
             null, AppPaths.WebView2, ExtensionService.CreateOptions());
     }
 
+    private static CoreWebView2PreferredColorScheme SiteColorScheme(Models.ThemeMode mode) => mode switch
+    {
+        Models.ThemeMode.Dark => CoreWebView2PreferredColorScheme.Dark,
+        Models.ThemeMode.Light => CoreWebView2PreferredColorScheme.Light,
+        _ => CoreWebView2PreferredColorScheme.Auto
+    };
+
     private async Task PrewarmEnvironmentAsync()
     {
         try
@@ -700,6 +707,7 @@ public partial class MainWindow : Window
         // without the person asking, so it stays off regardless of the settings.
         core.Profile.IsPasswordAutosaveEnabled = false;
         core.Profile.IsGeneralAutofillEnabled = _profile.Settings.AutofillSuggestions;
+        core.Profile.PreferredColorScheme = SiteColorScheme(_profile.Settings.SiteTheme);
         _shields.Attach(tab, core);
         _cosmetics.Attach(tab, core);
         _downloads.Attach(core);
@@ -1890,6 +1898,7 @@ public partial class MainWindow : Window
             if (tab.WebView?.CoreWebView2 is not { } core) continue;
             core.Profile.IsPasswordAutosaveEnabled = false;
             core.Profile.IsGeneralAutofillEnabled = _profile.Settings.AutofillSuggestions;
+            core.Profile.PreferredColorScheme = SiteColorScheme(_profile.Settings.SiteTheme);
         }
         _ = RefreshExtensionBadgesAsync();
         HistoryList.Items.Refresh();
@@ -1908,15 +1917,35 @@ public partial class MainWindow : Window
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        // Preview tunneling is used because the tab strip's ScrollViewer marks the
+        // bubbling mouse down as handled, which left the empty title area undraggable.
         var source = e.OriginalSource as DependencyObject;
         if (FindAncestor<Button>(source) != null || FindAncestor<ItemsControl>(source) != null) return;
+        if (e.ButtonState != MouseButtonState.Pressed) return;
         if (e.ClickCount == 2)
         {
             ToggleMaximize();
+            e.Handled = true;
             return;
         }
-        if (e.ButtonState != MouseButtonState.Pressed) return;
-        try { DragMove(); } catch { }
+        e.Handled = true;
+        if (WindowState == WindowState.Maximized)
+        {
+            var cursor = e.GetPosition(this);
+            var ratio = ActualWidth > 0 ? cursor.X / ActualWidth : 0.5;
+            WindowState = WindowState.Normal;
+            UpdateLayout();
+            var toDip = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+            var screen = toDip.Transform(PointToScreen(cursor));
+            Left = screen.X - ActualWidth * ratio;
+            Top = screen.Y - cursor.Y;
+            var maxLeft = SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - ActualWidth;
+            var maxTop = SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - ActualHeight;
+            Left = Math.Clamp(Left, SystemParameters.VirtualScreenLeft, Math.Max(SystemParameters.VirtualScreenLeft, maxLeft));
+            Top = Math.Clamp(Top, SystemParameters.VirtualScreenTop, Math.Max(SystemParameters.VirtualScreenTop, maxTop));
+            UpdateLayout();
+        }
+        try { DragMove(); } catch (InvalidOperationException) { }
     }
 
     private void TabRoot_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

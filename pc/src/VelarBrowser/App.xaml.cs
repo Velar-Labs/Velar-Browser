@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using VelarBrowser.Blocking;
@@ -38,8 +39,10 @@ public partial class App : Application
         };
 
         // WebView2 cannot share a user data folder between two running instances: the second one
-        // ends up with a broken profile (dead renderer, half loaded sites). Keep a single instance.
-        _instanceMutex = new Mutex(true, "VelarBrowser.SingleInstance", out var createdNew);
+        // ends up with a broken profile (dead renderer, half loaded sites). Keep a single instance
+        // per data folder so a portable copy or an isolated profile can run alongside the main one.
+        var scope = string.Concat(AppPaths.Root.Select(c => char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : '_'));
+        _instanceMutex = new Mutex(true, "VelarBrowser.SingleInstance." + scope, out var createdNew);
         if (!createdNew)
         {
             ActivateExistingWindow();
