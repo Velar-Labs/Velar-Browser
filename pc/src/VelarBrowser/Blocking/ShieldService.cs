@@ -31,6 +31,10 @@ public sealed class ShieldService
         if (!Uri.TryCreate(url, UriKind.Absolute, out var requestUri)) return;
         var topHost = UrlResolver.HostKey(core.Source ?? tab.Url);
         if (!_profile.IsShieldEnabled(topHost)) return;
+        // Never answer a document request with a synthetic response: WebView2 aborts the
+        // navigation (ERR_ABORTED) and the retry logic reloads the page forever. Subresources
+        // are what ad lists target anyway.
+        if (args.ResourceContext == CoreWebView2WebResourceContext.Document) return;
         var resourceType = MapContext(args.ResourceContext);
         var thirdParty = UrlResolver.IsThirdParty(requestUri.Host, topHost);
         if (!_rules.IsBlocked(url, topHost, resourceType, thirdParty)) return;

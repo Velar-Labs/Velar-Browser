@@ -72,6 +72,9 @@ public sealed class BrowserTab : INotifyPropertyChanged
 
     // Transient aborts (redirects, connection resets) are retried before an error page appears.
     public int NavFailures { get; set; }
+    // Set right before our own retry navigation; that navigation must not reset the budget,
+    // otherwise every automatic retry looks user-initiated and the retry chain never ends.
+    public bool AutoRetry { get; set; }
 
     // Language declared by the current document, used by the translate offer bar.
     public string? DetectedLang { get; set; }

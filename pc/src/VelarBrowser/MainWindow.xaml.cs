@@ -87,6 +87,7 @@ public partial class MainWindow : Window
     private BrowserTab? _tearTab;
     private Point _tearOrigin;
     private bool _tearArmed;
+    private bool _tearDragging;
     private BrowserTab? _splitTab;
     private BrowserTab? _splitPrimary;
     private bool _windowCounted;
@@ -162,8 +163,8 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) => _hwndSource?.RemoveHook(MaximizeWorkAreaProc);
         PreviewMouseMove += Window_PreviewMouseMove;
-        PreviewMouseLeftButtonUp += (_, _) => EndTabTear();
-        LostMouseCapture += (_, _) => _tearArmed = false;
+        PreviewMouseLeftButtonUp += Window_PreviewMouseLeftButtonUp;
+        LostMouseCapture += (_, _) => { _tearArmed = false; _tearDragging = false; };
 
         HistoryList.ItemsSource = _profile.History;
         BookmarksList.ItemsSource = _profile.Bookmarks;
@@ -748,7 +749,8 @@ public partial class MainWindow : Window
         core.NavigationStarting += (_, args) =>
         {
             navSeq++;
-            if (args.IsUserInitiated) tab.NavFailures = 0;
+            if (tab.AutoRetry) tab.AutoRetry = false;
+            else tab.NavFailures = 0;
             tab.IsLoading = true;
             tab.Url = args.Uri;
             tab.DetectedLang = null;
@@ -878,9 +880,9 @@ public partial class MainWindow : Window
             {
                 var failed = tab.Url ?? "";
                 // Redirects, cancelled downloads and superseded navigations abort the previous
-                // load. Connection resets are common on heavy sites, so retry before giving up.
-                if (!IsInternal(failed) &&
-                    args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+                // load. Connection resets are common on heavy sites, so retry transient transport
+                // errors before giving up; HTTP/certificate failures go straight to the error page.
+                if (!IsInternal(failed) && IsTransientFailure(args.WebErrorStatus))
                 {
                     tab.NavFailures++;
                     CrashLog.Note($"Navegação falhou em {failed} ({args.WebErrorStatus}); tentativa {tab.NavFailures}");
@@ -891,11 +893,13 @@ public partial class MainWindow : Window
                         await Task.Delay(tab.NavFailures == 1 ? 900 : 1800);
                         if (seq == currentSeq() && ReferenceEquals(tab.WebView?.CoreWebView2, core))
                         {
+                            tab.AutoRetry = true;
                             try { core.Navigate(failed); }
                             catch (Exception ex) when (ex is InvalidOperationException
                                                            or System.Runtime.InteropServices.COMException)
                             {
                                 // The tab was closed while waiting to retry.
+                                tab.AutoRetry = false;
                             }
                         }
                         return;
@@ -929,6 +933,13 @@ public partial class MainWindow : Window
             // The tab or its WebView2 was torn down during the awaited retry.
         }
     }
+
+    private static bool IsTransientFailure(CoreWebView2WebErrorStatus status) => status is
+        CoreWebView2WebErrorStatus.ConnectionAborted
+        or CoreWebView2WebErrorStatus.ConnectionReset
+        or CoreWebView2WebErrorStatus.Disconnected
+        or CoreWebView2WebErrorStatus.Timeout
+        or CoreWebView2WebErrorStatus.ServerUnreachable;
 
     private void WireNewTabMessages(BrowserTab tab, CoreWebView2 core)
     {
@@ -1958,22 +1969,44 @@ public partial class MainWindow : Window
 
     private void Window_PreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (!_tearArmed || _tearTab is not { } tab) return;
+        if (!_tearArmed) return;
         if (e.LeftButton != MouseButtonState.Pressed)
         {
             EndTabTear();
             return;
         }
         var point = e.GetPosition(this);
-        if (Math.Abs(point.X - _tearOrigin.X) < 6 && Math.Abs(point.Y - _tearOrigin.Y) < 6) return;
-        if (point.X >= 0 && point.Y >= 0 && point.X <= ActualWidth && point.Y <= ActualHeight) return;
+        if (!_tearDragging && Math.Abs(point.X - _tearOrigin.X) < 6 && Math.Abs(point.Y - _tearOrigin.Y) < 6) return;
+        _tearDragging = true;
+    }
+
+    private void Window_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_tearArmed) return;
+        var tab = _tearTab;
+        var dragging = _tearDragging;
+        // Releasing anywhere outside the tab strip (e.g. pulling a lateral tab to the
+        // right into the page) turns the tab into its own window, like Chrome/Brave.
+        var outside = tab != null && dragging && !ActiveStripBounds().Contains(e.GetPosition(this));
         EndTabTear();
-        DetachTab(tab);
+        if (tab != null && outside) DetachTab(tab);
+    }
+
+    private Rect ActiveStripBounds()
+    {
+        var strip = (_profile.Settings.VerticalTabs && TabRail.Visibility == Visibility.Visible
+            ? (FrameworkElement)TabRail
+            : TabStripHost) as FrameworkElement;
+        var origin = strip.TranslatePoint(new Point(0, 0), this);
+        var bounds = new Rect(origin.X, origin.Y, strip.ActualWidth, strip.ActualHeight);
+        bounds.Inflate(12, 12);
+        return bounds;
     }
 
     private void EndTabTear()
     {
         _tearArmed = false;
+        _tearDragging = false;
         _tearTab = null;
         if (Mouse.Captured == this) Mouse.Capture(null);
     }
@@ -1985,12 +2018,22 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(url)) return;
         var environment = tab.WebView?.CoreWebView2?.Environment ?? _publicEnv;
         var position = PointToScreen(Mouse.GetPosition(this));
+        if (PresentationSource.FromVisual(this)?.CompositionTarget is { } target)
+        {
+            position = target.TransformFromDevice.Transform(position);
+        }
         var work = SystemParameters.WorkArea;
+        // Slightly smaller than the work area so the torn-off window is clearly a second
+        // window instead of covering the original one edge to edge.
+        var width = Math.Min(ActualWidth, work.Width * 0.85);
+        var height = Math.Min(ActualHeight, work.Height * 0.85);
         var window = new MainWindow(_profile, _rules, _theme, null, url, environment, tab.IsPrivate)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
-            Left = Math.Clamp(position.X - 160, work.Left, work.Right - 420),
-            Top = Math.Clamp(position.Y - 18, work.Top, work.Bottom - 320)
+            Width = width,
+            Height = height,
+            Left = Math.Clamp(position.X - 160, work.Left, work.Right - width),
+            Top = Math.Clamp(position.Y - 18, work.Top, work.Bottom - height)
         };
         window.Show();
         CloseTab(tab);

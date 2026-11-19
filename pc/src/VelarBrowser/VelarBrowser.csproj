@@ -7,7 +7,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>VelarBrowser</AssemblyName>
     <RootNamespace>VelarBrowser</RootNamespace>
-    <Version>1.1.5</Version>
+    <Version>1.1.6</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\velar.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>

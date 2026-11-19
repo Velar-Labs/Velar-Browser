@@ -1,6 +1,10 @@
 import { compileNetworkRule, compileCosmeticRule } from './parse.mjs';
 
-const GENERIC_CAP = 8000;
+// Safety bound only: EasyList + EasyPrivacy currently carry ~13.7k generic
+// element-hiding selectors and the commonly matched ad placeholders (such as
+// .banner-ad-skeleton-box) only appear past 8.6k, so the old 8000 cap dropped
+// them and left empty ad skeletons visible on sites like globo.com.
+const GENERIC_CAP = 14000;
 
 export function buildPack(lines, sources) {
   const hosts = new Set();
