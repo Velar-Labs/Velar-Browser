@@ -147,7 +147,7 @@ public partial class MainWindow : Window
         _tabs.ActiveChanged += (_, tab) => OnActiveChanged(tab);
         _tabs.TabsChanged += (_, _) => OnTabsChanged();
         _downloads.Changed += (_, _) => { if (DownloadsPanel.Visibility == Visibility.Visible) DownloadsList.Items.Refresh(); };
-        _theme.Changed += (_, _) => { PushNewTabConfig(); UpdateWebSurfaceColors(); };
+        _theme.Changed += (_, _) => PushNewTabConfig();
         LoadLogo();
         ApplyTabLayout();
         ApplyBookmarksBar();
@@ -263,22 +263,6 @@ public partial class MainWindow : Window
         return tab;
     }
 
-    private static System.Drawing.Color WindowSurfaceColor()
-    {
-        if (Application.Current.TryFindResource("WindowBg") is SolidColorBrush brush)
-            return System.Drawing.Color.FromArgb(brush.Color.A, brush.Color.R, brush.Color.G, brush.Color.B);
-        return System.Drawing.Color.FromArgb(255, 0x15, 0x1A, 0x19);
-    }
-
-    private void UpdateWebSurfaceColors()
-    {
-        var color = WindowSurfaceColor();
-        foreach (var tab in _tabs.Tabs)
-        {
-            if (tab.WebView is { } view) view.DefaultBackgroundColor = color;
-        }
-    }
-
     private async Task EnsureWebViewAsync(BrowserTab tab)
     {
         if (tab.WebView != null) return;
@@ -286,9 +270,11 @@ public partial class MainWindow : Window
         {
             Visibility = Visibility.Collapsed,
             ZoomFactor = Math.Clamp(_profile.Settings.ZoomPercent / 100.0, 0.25, 5.0),
-            // Matches WindowBg: the default white surface is what makes pages "flash" white
-            // before the first paint.
-            DefaultBackgroundColor = WindowSurfaceColor()
+            // Sites usually leave their root canvases transparent and only paint individual
+            // sections, so this color is what shows through everything else. Chrome, Edge and
+            // Brave keep it white regardless of the browser theme; tinting it with the dark
+            // window color turned pages like globo.com black.
+            DefaultBackgroundColor = System.Drawing.Color.White
         };
         tab.WebView = view;
         WebHostFor(tab).Children.Add(view);

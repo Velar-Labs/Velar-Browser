@@ -21,7 +21,8 @@ public sealed class AppSettings
     public bool ShieldEnabled { get; set; } = true;
     public bool HttpsOnly { get; set; } = true;
     public int HibernateMinutes { get; set; } = 15;
-    public string StartupMode { get; set; } = "session";
+    public string StartupMode { get; set; } = "newtab";
+    public bool StartupModeMigrated { get; set; }
     public List<string> StartupUrls { get; set; } = new();
     public bool SavePasswords { get; set; } = true;
     public bool VerticalTabs { get; set; }

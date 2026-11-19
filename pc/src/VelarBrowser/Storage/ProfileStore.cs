@@ -28,6 +28,13 @@ public sealed class ProfileStore
     private void Load()
     {
         Settings = JsonStore.Load(Path.Combine(_root, "settings.json"), () => new AppSettings());
+        if (!Settings.StartupModeMigrated)
+        {
+            // Session restore used to be the default; profiles that never picked a mode
+            // should start on the new tab page instead of reopening old sites.
+            if (Settings.StartupMode == "session") Settings.StartupMode = "newtab";
+            Settings.StartupModeMigrated = true;
+        }
         var history = JsonStore.Load(Path.Combine(_root, "history.json"), () => new List<HistoryEntry>());
         History.AddRange(history.OrderByDescending(h => h.VisitedAt).Take(HistoryCap));
         Bookmarks.AddRange(JsonStore.Load(Path.Combine(_root, "bookmarks.json"), () => new List<Bookmark>()));
