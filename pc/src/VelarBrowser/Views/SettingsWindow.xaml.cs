@@ -608,6 +608,12 @@ public partial class SettingsWindow : Window
     {
         var dialog = new OpenFolderDialog { Title = "Pasta da extensão (contém manifest.json)" };
         if (dialog.ShowDialog(this) != true) return;
+        var confirm = MessageBox.Show(this,
+            "Extensões executam código dentro do navegador e podem ler e alterar os sites que você abre.\n\n" +
+            "Instale apenas pastas de origem confiável — de preferência um pacote baixado da loja oficial.",
+            "Instalar extensão de uma pasta",
+            MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+        if (confirm != MessageBoxResult.Yes) return;
         try
         {
             var name = await _extensions.InstallFromFolderAsync(dialog.FolderName);

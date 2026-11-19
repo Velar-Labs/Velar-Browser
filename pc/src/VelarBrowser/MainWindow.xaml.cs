@@ -31,7 +31,9 @@ public partial class MainWindow : Window
     private const string NewTabUrl = "https://velar.local/newtab.html";
 
     private const string PasswordScript =
-        "(function(){if(window.__velarCred)return;window.__velarCred=true;" +
+        // Only the main document may offer a credential: a password field inside an ad or
+        // third-party frame would otherwise be attributed to the site in the address bar.
+        "(function(){if(window.__velarCred)return;if(window.top!==window)return;window.__velarCred=true;" +
         "window.addEventListener('submit',function(e){try{" +
         "if(e.defaultPrevented)return;" +
         "var f=e.target;if(!f||!f.querySelector)return;" +
