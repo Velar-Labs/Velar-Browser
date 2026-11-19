@@ -96,7 +96,6 @@ public partial class MainWindow : Window
     private PrivateEnvironment? _privateEnv;
     private bool _closing;
     private bool _clearOnExitDone;
-    private bool _autoImportDone;
     private bool _googleSignedIn;
     private int _blockedUpdatePending;
     private PendingCredential? _pendingCredential;
@@ -874,9 +873,6 @@ public partial class MainWindow : Window
                     _ = RefreshGoogleAccountAsync(core);
                     _profile.AddHistory(tab.Url!, tab.Title);
                     HistoryList.Items.Refresh();
-                    // Run the profile import only after the page settled: doing it while the
-                    // first navigation starts keeps the UI thread busy and delays the paint.
-                    _ = AutoImportProfileAsync();
                 }
                 if (IsNewTab(core.Source))
                 {
@@ -1878,6 +1874,7 @@ public partial class MainWindow : Window
 
     private void OpenSettings(SettingsSection section)
     {
+        var siteThemeBefore = _profile.Settings.SiteTheme;
         var dialog = new SettingsWindow(_profile, _theme, _rules, _extensions)
         {
             Owner = this,
@@ -1899,6 +1896,13 @@ public partial class MainWindow : Window
             core.Profile.IsPasswordAutosaveEnabled = false;
             core.Profile.IsGeneralAutofillEnabled = _profile.Settings.AutofillSuggestions;
             core.Profile.PreferredColorScheme = SiteColorScheme(_profile.Settings.SiteTheme);
+        }
+        if (siteThemeBefore != _profile.Settings.SiteTheme)
+        {
+            // Pages that already rendered keep the old scheme until they fetch again;
+            // reloading is what makes the choice visible right away.
+            foreach (var tab in _tabs.Tabs)
+                tab.WebView?.Reload();
         }
         _ = RefreshExtensionBadgesAsync();
         HistoryList.Items.Refresh();
@@ -2424,19 +2428,6 @@ public partial class MainWindow : Window
         StatusText.Text = result;
         BookmarksBarList.Items.Refresh();
         BookmarksList.Items.Refresh();
-        _ = BackfillBookmarkIconsAsync();
-    }
-
-    private async Task AutoImportProfileAsync()
-    {
-        if (_autoImportDone) return;
-        _autoImportDone = true;
-        if (!BrowserProfileImporter.NeedsAutoImport()) return;
-        var core = _tabs.Active?.WebView?.CoreWebView2;
-        var result = await BrowserProfileImporter.RunAsync(_profile, core, force: false);
-        if (string.IsNullOrEmpty(result)) return;
-        BookmarksBarList.Items.Refresh();
-        UpdateBookmarkButton();
         _ = BackfillBookmarkIconsAsync();
     }
 

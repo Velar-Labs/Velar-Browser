@@ -38,22 +38,6 @@ public static class BrowserProfileImporter
             : Browser;
     }
 
-    public static string MarkerPath => Path.Combine(AppPaths.Root, "import.json");
-
-    public static bool NeedsAutoImport()
-    {
-        if (!File.Exists(MarkerPath)) return true;
-        try
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(MarkerPath));
-            return doc.RootElement.TryGetProperty("RetryCookies", out var retry) && retry.GetBoolean();
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        {
-            return true;
-        }
-    }
-
     public static ProfileSource[] DetectSources()
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -124,7 +108,6 @@ public static class BrowserProfileImporter
     public static async Task<string> RunAsync(ProfileStore profile, CoreWebView2? core, bool force,
         ProfileSource? chosen = null)
     {
-        if (!force && !NeedsAutoImport()) return "";
         var source = chosen ?? FindSource();
         if (source is null)
             return force ? "Nenhum perfil do Brave, Edge ou Chrome foi encontrado." : "";
@@ -152,26 +135,6 @@ public static class BrowserProfileImporter
         {
             cookiesPending = addedCookies == 0 && DetectSources().Any(c => c.HasCookies);
         }
-        if (chosen is null)
-        {
-            try
-            {
-                File.WriteAllText(MarkerPath, JsonSerializer.Serialize(new
-                {
-                    Source = source.Browser,
-                    At = DateTime.Now,
-                    Bookmarks = addedBookmarks,
-                    History = addedHistory,
-                    Cookies = addedCookies,
-                    RetryCookies = cookiesPending
-                }));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // The marker only avoids repeating the import; failing to write it is harmless.
-            }
-        }
-
         CrashLog.Note($"Perfil {source.Browser} ({source.Name}) importado: {addedBookmarks} favoritos, " +
                       $"{addedHistory} visitas, {addedCookies} cookies.");
         if (!force) return "";

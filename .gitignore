@@ -24,6 +24,7 @@ android/app/src/main/assets/filters/
 
 # Build outputs
 dist/
+build-test/
 
 # OS
 .DS_Store

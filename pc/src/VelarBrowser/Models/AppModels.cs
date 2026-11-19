@@ -16,7 +16,7 @@ public enum ThemeMode
 public sealed class AppSettings
 {
     public ThemeMode Theme { get; set; } = ThemeMode.System;
-    public ThemeMode SiteTheme { get; set; } = ThemeMode.System;
+    public ThemeMode SiteTheme { get; set; } = ThemeMode.Light;
     public string SearchEngine { get; set; } = "Google";
     public bool ShieldEnabled { get; set; } = true;
     public bool HttpsOnly { get; set; } = true;
